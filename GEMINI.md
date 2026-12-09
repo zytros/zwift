@@ -1,0 +1,44 @@
+# Van Rysel D500 & Zwift Click Training Application
+
+## Project Overview
+A standalone Python desktop application for smart home trainers (Van Rysel D500) and controllers (Zwift Click). It provides a clean, modern GUI (built with CustomTkinter) that acts as a training companion similar to Zwift but without the 3D game environment. 
+
+### Key Features:
+- **BLE Integration:** Connects to Van Rysel D500 smart trainer (FTMS / Cycling Power Service) and Zwift Click remote using `bleak`.
+- **Workout Engine:** Executes structured interval workouts, calculates target wattage based on rider FTP, controls trainer resistance in ERG mode, and supports manual intensity adjustments (`+/- 5%`) and segment skipping.
+- **ZWO Workout Import & Export:** Parses standard Zwift `.zwo` XML workout files and saves custom workouts.
+- **Telemetry Dashboard:** Live display of actual power, target power, cadence, heart rate, elapsed time, and real-time power profile charts (`matplotlib`).
+
+---
+
+## Building and Running
+
+### Prerequisites
+- Python 3.10+
+- Conda package manager
+
+### Environment Setup
+Create and activate the custom conda environment:
+```bash
+conda create -n zwift-env python=3.10 -y
+conda activate zwift-env
+pip install -r requirements.txt
+```
+
+### Running the Application
+```bash
+conda run -n zwift-env python main.py
+```
+
+### Running Tests
+Execute unit tests using `pytest`:
+```bash
+conda run -n zwift-env python -m pytest
+```
+
+---
+
+## Development Conventions
+- **Language & Libraries:** Python 3.10+, CustomTkinter, Bleak, Matplotlib, Pytest.
+- **Architecture:** Modular structure (`src/ble/` for Bluetooth, `src/workout/` for engine & parser, `src/ui/` for CustomTkinter dashboard).
+- **Testing:** Unit tests for workout logic, parsers, and execution engine under `tests/`.

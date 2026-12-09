@@ -1,0 +1,45 @@
+import os
+import pytest
+from src.workout.model import Workout, WorkoutSegment
+from src.workout.parser import ZWOParser
+from src.workout.engine import WorkoutEngine
+
+def test_workout_duration():
+    w = Workout(
+        name="Test Workout",
+        segments=[
+            WorkoutSegment("Warmup", 300, 0.5),
+            WorkoutSegment("Interval", 600, 1.0)
+        ]
+    )
+    assert w.total_duration == 900
+
+def test_workout_engine_target_power():
+    w = Workout(
+        name="Test",
+        segments=[
+            WorkoutSegment("Steady", 100, 0.8)
+        ]
+    )
+    engine = WorkoutEngine(w, ftp=250)
+    assert engine.get_target_power() == int(0.8 * 250)
+
+def test_zwo_parser_export_import(tmp_path):
+    w = Workout(
+        name="Export Test",
+        author="Tester",
+        description="A test workout",
+        segments=[
+            WorkoutSegment("Warmup", 300, 0.5, 0.7, cadence=90, description="Easy spin")
+        ]
+    )
+    file_path = tmp_path / "test.zwo"
+    ZWOParser.export_to_zwo(w, str(file_path))
+    
+    parsed = ZWOParser.parse_file(str(file_path))
+    assert parsed.name == "Export Test"
+    assert parsed.author == "Tester"
+    assert len(parsed.segments) == 1
+    assert parsed.segments[0].duration == 300
+    assert parsed.segments[0].power_low == 0.5
+    assert parsed.segments[0].cadence == 90
