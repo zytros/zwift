@@ -39,6 +39,7 @@ conda run -n zwift-env python -m pytest
 ---
 
 ## Development Conventions
+- **Always use the conda env:** run Python, pip and pytest through `conda run -n zwift-env ...`, never the system interpreter.
 - **Language & Libraries:** Python 3.10+, CustomTkinter, Bleak, Matplotlib, Pytest.
 - **Architecture:** Modular structure (`src/ble/` for Bluetooth, `src/workout/` for engine & parser, `src/ui/` for CustomTkinter dashboard).
 - **Testing:** Unit tests for workout logic, parsers, and execution engine under `tests/`.
