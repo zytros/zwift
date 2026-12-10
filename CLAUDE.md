@@ -43,6 +43,7 @@ conda run -n zwift-env python -m pytest
 ## Development Conventions
 - **Always use the conda env:** run Python, pip and pytest through `conda run -n zwift-env ...`, never the system interpreter.
 - **Language & Libraries:** Python 3.10+, CustomTkinter, Bleak, Matplotlib, Pytest.
-- **Architecture:** Modular structure (`src/ble/` for Bluetooth, `src/workout/` for engine & parser, `src/ui/` for CustomTkinter views).
+- **Architecture:** Modular structure (`src/ble/` for Bluetooth, `src/workout/` for engine & parser, `src/ui/` for CustomTkinter views, `src/strava/` for the Strava API client). Rides are recorded by `src/workout/recorder.py` and exported as TCX.
+- **Network calls:** Strava requests block, so run them with `src/ui/background.py` (`run_in_background`), never on the Tk thread. Tests must never hit the real Strava API: fake `StravaClient._request`.
 - **UI styling:** colours, fonts, power zones and shared widgets live in `src/ui/theme.py`; use them instead of hard-coded styles. All BLE calls go through `src/ble/loop.py` (one shared asyncio loop); never touch Tk widgets from the BLE thread.
 - **Testing:** Unit tests for workout logic, parsers, and execution engine under `tests/`.

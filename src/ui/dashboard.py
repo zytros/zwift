@@ -5,18 +5,24 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
+from typing import Callable
 from src.workout.engine import WorkoutEngine, cadence_status
+from src.workout.recorder import RideRecording
 from src.ble.trainer import D500Trainer
 from src.ble import loop as ble_loop
 from src.ui import theme as t
 
 
 class DashboardView(ctk.CTkFrame):
-    def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback):
+    def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback,
+                 on_finish: Callable[[RideRecording], None]):
         super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.engine = engine
         self.trainer = trainer
         self.on_back_callback = on_back_callback
+        self.on_finish = on_finish
+        self.recording = RideRecording(engine.workout.name, engine.ftp, simulated=trainer.simulation_mode)
+        self._ended = False
         self.power_trace: list[tuple[int, int]] = []  # (workout second, watts)
         self.finished = False
 
@@ -42,7 +48,7 @@ class DashboardView(ctk.CTkFrame):
         bar.grid(row=0, column=0, sticky="ew", padx=24, pady=(20, 12))
         bar.grid_columnconfigure(1, weight=1)
 
-        t.button(bar, "←  Hub", self.on_back_callback, kind="ghost", width=90, height=36,
+        t.button(bar, "←  Hub", self.leave, kind="ghost", width=90, height=36,
                  font=t.font(13, "bold")).grid(row=0, column=0, rowspan=2, sticky="w")
 
         titles = ctk.CTkFrame(bar, fg_color="transparent")
@@ -131,9 +137,17 @@ class DashboardView(ctk.CTkFrame):
                                   width=170, height=50, font=t.font(16, "bold"))
         self.start_btn.grid(row=0, column=0, sticky="w")
 
-        self.skip_btn = t.button(bar, "Skip interval  →", self.engine.skip_segment, kind="ghost",
+        middle = ctk.CTkFrame(bar, fg_color="transparent")
+        middle.grid(row=0, column=1, sticky="w", padx=12)
+        self.skip_btn = t.button(middle, "Skip interval  →", self.engine.skip_segment, kind="ghost",
                                  width=150, height=50)
-        self.skip_btn.grid(row=0, column=1, sticky="w", padx=12)
+        self.skip_btn.pack(side="left")
+        self.end_btn = t.button(middle, "End ride", self.end_ride, kind="ghost", width=120, height=50,
+                                text_color=t.DANGER)
+        self.end_btn.pack(side="left", padx=(12, 0))
+
+        self.rec_lbl = ctk.CTkLabel(middle, text="", font=t.font(14, "bold"), text_color=t.DANGER)
+        self.rec_lbl.pack(side="left", padx=(16, 0))
 
         intensity = t.card(bar, corner_radius=14)
         intensity.grid(row=0, column=2, sticky="e")
@@ -276,7 +290,7 @@ class DashboardView(ctk.CTkFrame):
             self.seg_progress.set(seg_elapsed / seg.duration if seg.duration else 0)
             self.seg_progress.configure(progress_color=t.zone_for(seg.power_low)[2])
             segs = e.workout.segments
-            idx = segs.index(seg)
+            idx = e.current_segment_index()
             if idx + 1 < len(segs):
                 nxt = segs[idx + 1]
                 # Kept short so it fits the tile at 28 pt; cadence shows once the block starts.
@@ -313,14 +327,44 @@ class DashboardView(ctk.CTkFrame):
                 and not self.engine.is_running:
             self.finished = True
             self._refresh_start_button()
+            # Let the "complete" state show for a moment, then open the ride summary.
+            self.after(1500, self.end_ride)
 
         self.trainer.update_simulation(self.engine.is_running, self.engine.is_paused)
         self.update_telemetry(self.trainer.power, self.trainer.cadence, self.trainer.speed, self.trainer.heart_rate)
 
         if self.engine.is_running and not self.engine.is_paused:
             self.power_trace.append((self.engine.current_time, self.trainer.power))
+            # The engine has already advanced; the second just ridden is current_time - 1.
+            idx = self.engine.current_segment_index(at=self.engine.current_time - 1)
+            self.recording.add_sample(self.trainer.power, self.trainer.cadence, self.trainer.heart_rate,
+                                      self.trainer.speed,
+                                      block=idx if idx is not None else len(self.engine.workout.segments) - 1)
+
+        recording_now = self.engine.is_running and not self.engine.is_paused and not self.finished
+        self.rec_lbl.configure(text="●  REC" if recording_now else ("Paused" if self.recording.samples
+                                                                     and not self.finished else ""))
 
         self.refresh()
+
+    def end_ride(self):
+        """Stop the session and hand the recording to the summary screen."""
+        if self._ended:
+            return
+        if not self.recording.samples:
+            self.leave()
+            return
+        self._ended = True
+        self.engine.is_running = False
+        self.on_finish(self.recording)
+
+    def leave(self):
+        # Never drop a ride that has data: leaving mid-ride ends it and shows the summary.
+        if self.recording.samples and not self._ended:
+            self.end_ride()
+        elif not self._ended:
+            self._ended = True
+            self.on_back_callback()
 
     def destroy(self):
         plt.close(self.fig)

@@ -13,6 +13,9 @@ from src.ui.connection import ConnectionView
 from src.ui import theme as t
 from src.ui.profile import ProfileStrip
 from src.ui.designer import DesignerView
+from src.ui.summary import SummaryView
+from src.workout.recorder import RideRecording, rides_dir
+from src.strava.client import StravaClient
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -36,6 +39,7 @@ class ZwiftTrainerApp(ctk.CTk):
         
         self.current_view = None
         self.designer_draft: Optional[Workout] = None
+        self.strava = StravaClient()
         self.show_home_view()
 
         # Start timer tick loop (every 1000ms)
@@ -206,7 +210,21 @@ class ZwiftTrainerApp(ctk.CTk):
 
     def show_dashboard(self):
         self.clear_view()
-        self.current_view = DashboardView(self, self.engine, self.trainer, self.show_home_view)
+        self.current_view = DashboardView(self, self.engine, self.trainer, self.show_home_view,
+                                          on_finish=self.show_summary)
+        self.current_view.pack(fill="both", expand=True)
+
+    def show_summary(self, recording: RideRecording):
+        # Save every ride straight away so nothing is lost, whatever happens next.
+        saved_path, save_error = None, ""
+        try:
+            saved_path = recording.save_tcx(rides_dir() / recording.default_filename())
+        except OSError as e:
+            save_error = str(e)
+        self.engine.reset()  # so the workout can be ridden again from the start
+        self.clear_view()
+        self.current_view = SummaryView(self, recording, saved_path, save_error, self.strava,
+                                        on_done=self.show_home_view)
         self.current_view.pack(fill="both", expand=True)
 
     def show_connection_view(self):

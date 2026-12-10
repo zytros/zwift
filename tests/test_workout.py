@@ -70,3 +70,13 @@ def test_cadence_status():
     assert cadence_status(96, 90) == "high"
     assert cadence_status(90, None) is None
     assert cadence_status(0, 90) is None  # not pedalling
+
+
+def test_current_segment_index_distinguishes_identical_blocks():
+    seg = WorkoutSegment("Same", 60, 0.8)
+    w = Workout("Dupes", segments=[seg, WorkoutSegment("Same", 60, 0.8)])
+    engine = WorkoutEngine(w, ftp=200)
+    engine.current_time = 90
+    assert engine.current_segment_index() == 1
+    assert engine.current_segment_index(at=59) == 0
+    assert engine.current_segment_index(at=120) is None

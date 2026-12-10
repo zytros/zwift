@@ -1,57 +1,89 @@
 # Van Rysel D500 & Zwift Click Training Companion App
 
-A standalone Python desktop application designed for the **Van Rysel Home Trainer D500** and **Zwift Click** controller. This app provides all the core training features of Zwift (structured ERG workouts, ZWO file import/export, FTP adjustment, and real-time telemetry tracking) without requiring the 3D game virtual environment.
+A standalone Python desktop app for structured indoor training on the **Van Rysel Home Trainer D500**.
+It runs ERG workouts, shows live telemetry on a large, glanceable dashboard, lets you design your own
+workouts, records every ride, and uploads it to Strava. There is no 3D world: it is a focused training
+companion.
 
 ---
 
 ## Features
 
-- **Smart Trainer Control (ERG Mode):** Automatically adjusts resistance on the Van Rysel D500 based on the current workout interval and your FTP (Functional Threshold Power).
-- **Zwift Click Integration:** Bluetooth BLE controller support for action buttons and gear/intensity adjustments.
-- **Workout Management:**
-  - Pre-built warmup & interval workouts.
-  - Import standard Zwift `.zwo` XML workout files.
-  - Export and save custom workouts.
-- **Real-Time Dashboard & Telemetry:**
-  - Live Power (W), Target Power (W), Cadence (RPM), Speed (km/h), and Heart Rate (BPM).
-  - Elapsed and remaining time tracking.
-  - Interactive workout profile chart (`matplotlib`).
-  - Play/Pause, Skip Segment, and Intensity adjustments (`+/- 5%`).
-- **Simulation Mode:** Fully interactive simulation mode generating realistic live power, cadence, and heart rate data so you can test and use the UI without physical trainer hardware connected.
+- **ERG mode on the D500:** sets the trainer's target power every second from the current workout block
+  and your FTP, over Bluetooth FTMS. Intensity can be nudged ±5% during the ride.
+- **Workout screen:**
+  - Large tiles for power, target power, the current interval with countdown and progress, cadence,
+    heart rate, speed and average power.
+  - Power and target are coloured by training zone (Z1–Z6, as % of FTP).
+  - Target cadence per block: the cadence tile shows the target and turns green when you're within
+    ±5 rpm, amber otherwise, with ↑/↓ telling you which way to go.
+  - Zone-coloured workout profile with your live power trace and progress marker.
+  - Start/pause, skip interval, end ride.
+- **Workout designer:**
+  - Build a workout from warmup, steady, ramp, interval-set and cooldown blocks.
+  - Edit duration, power (% FTP, with watts and zone shown), target cadence and an on-screen message per block.
+  - Reorder, duplicate and delete blocks; click the profile to select one.
+  - Live totals: duration, average intensity and estimated TSS.
+  - Save as `.zwo` or ride it straight away.
+- **Workout files:** import and export Zwift `.zwo` files (`Warmup`, `SteadyState`, `Ramp`, `Cooldown`).
+- **Ride recording:** every ride is recorded at 1 Hz and saved automatically as a `.tcx` file with one lap
+  per workout block. A summary screen shows duration, distance, average and normalized power, IF, TSS,
+  energy, heart rate, cadence and a power chart.
+- **Strava upload:** upload the ride as an indoor activity from the summary screen (see below).
+- **Bluetooth pairing:** scan for and connect the trainer and the Zwift Click.
+- **Simulation mode:** generates realistic power, cadence, heart rate and speed so you can use the whole
+  app without hardware. Simulated rides are clearly marked as such.
+
+### Limitations
+
+- **Zwift Click:** the app can pair with it, but button presses are not handled yet.
+- **`.zwo` import:** repeated interval sets (`<IntervalsT>`) are not supported yet. The designer saves
+  interval sets as separate blocks instead.
 
 ---
 
 ## Project Structure
 
 ```
-zwift-trainer-app/
-├── main.py              # Application entry point
-├── requirements.txt     # Python dependencies
-├── GEMINI.md            # AI instructional context
-├── README.md            # User documentation
+zwift/
+├── main.py                 # Application entry point
+├── requirements.txt        # Python (pip) dependencies
+├── CLAUDE.md               # Instructions for Claude Code
+├── README.md
 ├── src/
 │   ├── ble/
-│   │   ├── scanner.py   # BLE device discovery
-│   │   ├── trainer.py   # Van Rysel D500 FTMS & Power controller (with simulation mode)
-│   │   └── click.py     # Zwift Click controller
+│   │   ├── loop.py         # Shared background asyncio loop for all Bluetooth work
+│   │   ├── scanner.py      # BLE device discovery
+│   │   ├── trainer.py      # D500 control: FTMS ERG + power/cadence/speed telemetry, simulation
+│   │   └── click.py        # Zwift Click connection
 │   ├── workout/
-│   │   ├── model.py     # Workout and Segment data classes
-│   │   ├── parser.py    # ZWO XML parser & exporter
-│   │   └── engine.py    # Workout timer & ERG execution engine
+│   │   ├── model.py        # Workout and block data classes
+│   │   ├── engine.py       # Workout timer, target power and cadence
+│   │   ├── parser.py       # .zwo import and export
+│   │   ├── designer.py     # Designer helpers: block presets, interval sets, TSS estimate
+│   │   └── recorder.py     # Ride recording, stats and .tcx export
+│   ├── strava/
+│   │   └── client.py       # Strava login (OAuth), token refresh and upload
 │   └── ui/
-│       ├── app.py       # Main CustomTkinter window & navigation
-│       └── dashboard.py # Training dashboard & matplotlib chart
-└── tests/
-    └── test_workout.py  # Unit tests
+│       ├── app.py          # Main window, home screen and navigation
+│       ├── theme.py        # Colours, fonts, power zones and shared widgets
+│       ├── dashboard.py    # Workout screen
+│       ├── designer.py     # Workout designer screen
+│       ├── summary.py      # Ride summary and Strava upload screen
+│       ├── connection.py   # Bluetooth pairing screen
+│       ├── profile.py      # Zone-coloured workout profile widget
+│       ├── files.py        # Show a file in the system file manager
+│       └── background.py   # Runs blocking work (network) off the UI thread
+└── tests/                  # pytest suite
 ```
 
 ---
 
 ## Installation & Setup
 
-Make sure you have [Conda](https://docs.conda.io/) installed on your system.
+You need [Conda](https://docs.conda.io/) and, for real rides, a Bluetooth adapter (on Linux, BlueZ).
 
-1. **Create and activate the custom conda environment:**
+1. **Create and activate the conda environment:**
    ```bash
    conda create -n zwift-env python=3.10 -y
    conda activate zwift-env
@@ -62,8 +94,8 @@ Make sure you have [Conda](https://docs.conda.io/) installed on your system.
    pip install -r requirements.txt
    ```
 
-3. **Linux only: install a Tk build with smooth font support.** The default conda `tk`
-   is built without Xft, so the UI falls back to blocky bitmap fonts:
+3. **Linux only: install a Tk build with smooth font support.** The default conda `tk` is built without
+   Xft, so the UI falls back to blocky bitmap fonts:
    ```bash
    conda install -n zwift-env -c conda-forge "tk=8.6.13=xft*" "python=3.10.*=*cpython"
    ```
@@ -73,16 +105,47 @@ Make sure you have [Conda](https://docs.conda.io/) installed on your system.
 
 ## Running the Application
 
-Launch the desktop GUI application within the conda environment:
 ```bash
 conda run -n zwift-env python main.py
 ```
+
+1. **Pair devices:** on the home screen press **Pair devices**, turn off simulation mode, press **Scan**,
+   and connect the trainer (and optionally the Zwift Click). Leave simulation mode on to try the app
+   without hardware.
+2. **Set your FTP** on the home screen. All targets and zones scale with it.
+3. **Pick a workout:** use the built-in one, **Import .zwo**, or **Design** your own.
+4. **Start workout.** When it finishes, or you press **End ride**, the ride summary opens.
+
+---
+
+## Recording Rides & Strava
+
+Every ride is recorded once per second (power, cadence, heart rate, speed). When the workout finishes,
+or you press **End ride** or leave mid-ride, the ride is saved automatically as a `.tcx` file in
+`~/.local/share/d500-trainer/rides/` and the summary screen opens. From there you can **Open folder**
+(shows the file in your file manager, e.g. to upload it to Strava or another service by hand), save a copy
+elsewhere, or delete the ride.
+
+To upload to Strava from the summary screen, do this once:
+
+1. Go to <https://www.strava.com/settings/api> and create an API application (any name and website).
+2. Set **Authorization Callback Domain** to `localhost`.
+3. In the app, press **Set up Strava** and paste the **Client ID** and **Client Secret**.
+4. Approve access in the browser window that opens.
+
+After that, **Upload to Strava** sends the ride as an indoor activity with the title and description you
+enter. Uploading the same ride twice is detected and refused by Strava.
+
+The keys and login tokens are stored in `~/.config/d500-trainer/strava.json`, readable only by you.
+Rides recorded in simulation mode are titled "[Simulated]" by default so they aren't mistaken for real
+rides.
 
 ---
 
 ## Running Tests
 
-Execute the test suite using `pytest`:
 ```bash
 conda run -n zwift-env python -m pytest
 ```
+
+The tests use faked Strava responses and never contact the real Strava API or Bluetooth devices.

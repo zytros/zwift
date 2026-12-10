@@ -42,6 +42,16 @@ class WorkoutEngine:
             elapsed += seg.duration
         return None, 0, 0
 
+    def current_segment_index(self, at: Optional[int] = None) -> Optional[int]:
+        """Index of the block at second `at` (default: now), by position so identical blocks stay distinct."""
+        at = self.current_time if at is None else at
+        elapsed = 0
+        for i, seg in enumerate(self.workout.segments):
+            if at < elapsed + seg.duration:
+                return i
+            elapsed += seg.duration
+        return None
+
     def get_target_cadence(self) -> Optional[int]:
         seg, _, _ = self.get_current_segment_and_time()
         return seg.cadence if seg else None
