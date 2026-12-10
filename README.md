@@ -62,6 +62,13 @@ Make sure you have [Conda](https://docs.conda.io/) installed on your system.
    pip install -r requirements.txt
    ```
 
+3. **Linux only: install a Tk build with smooth font support.** The default conda `tk`
+   is built without Xft, so the UI falls back to blocky bitmap fonts:
+   ```bash
+   conda install -n zwift-env -c conda-forge "tk=8.6.13=xft*" "python=3.10.*=*cpython"
+   ```
+   Keep the `python=...cpython` pin: without it the solver may replace CPython with GraalPy.
+
 ---
 
 ## Running the Application

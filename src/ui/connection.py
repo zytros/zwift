@@ -1,13 +1,21 @@
 import customtkinter as ctk
-from typing import Callable, Optional
+from typing import Callable
 from src.ble.scanner import BLEScanner
 from src.ble.trainer import D500Trainer
 from src.ble.click import ZwiftClick
 from src.ble.loop import run_in_ui
+from src.ui import theme as t
+
+
+def _signal_bars(rssi: int) -> str:
+    """Four-step signal indicator from RSSI (dBm)."""
+    level = 4 if rssi >= -55 else 3 if rssi >= -67 else 2 if rssi >= -80 else 1
+    return "▂▄▆█"[:level].ljust(4, "·")
+
 
 class ConnectionView(ctk.CTkFrame):
     def __init__(self, master, trainer: D500Trainer, click: ZwiftClick, on_back_callback: Callable[[], None]):
-        super().__init__(master, fg_color="transparent")
+        super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.trainer = trainer
         self.click = click
         self.on_back_callback = on_back_callback
@@ -15,132 +23,185 @@ class ConnectionView(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
-        # Top Bar
-        top_frame = ctk.CTkFrame(self, fg_color="transparent")
-        top_frame.grid(row=0, column=0, sticky="ew", padx=30, pady=(20, 10))
+        # Top bar
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.grid(row=0, column=0, sticky="ew", padx=32, pady=(24, 12))
+        t.button(bar, "←  Hub", self.on_back_callback, kind="ghost", width=90, height=36,
+                 font=t.font(13, "bold")).pack(side="left")
+        titles = ctk.CTkFrame(bar, fg_color="transparent")
+        titles.pack(side="left", padx=18)
+        ctk.CTkLabel(titles, text="Pair devices", font=t.font(22, "bold"), text_color=t.TEXT).pack(anchor="w")
+        ctk.CTkLabel(titles, text="Connect your smart trainer and controller over Bluetooth",
+                     font=t.font(12), text_color=t.TEXT_MUTED).pack(anchor="w")
 
-        back_btn = ctk.CTkButton(top_frame, text="← Back to Hub", corner_radius=10, command=self.on_back_callback, width=130, height=38, font=("Segoe UI", 13, "bold"))
-        back_btn.pack(side="left")
+        # Device status + simulation switch
+        status_row = ctk.CTkFrame(self, fg_color="transparent")
+        status_row.grid(row=1, column=0, sticky="ew", padx=32, pady=6)
+        status_row.grid_columnconfigure((0, 1, 2), weight=1, uniform="st")
 
-        ctk.CTkLabel(top_frame, text="Bluetooth Device Connection", font=("Segoe UI", 22, "bold")).pack(side="left", padx=20)
+        self.trainer_card = self._device_status_card(status_row, "Smart trainer", 0)
+        self.click_card = self._device_status_card(status_row, "Controller", 1)
 
-        # Mode Selection Card
-        mode_card = ctk.CTkFrame(self, corner_radius=16)
-        mode_card.grid(row=1, column=0, sticky="ew", padx=30, pady=10, ipadx=20, ipady=15)
-
-        ctk.CTkLabel(mode_card, text="Connection Mode", font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=10, pady=(5, 10))
-
-        mode_box = ctk.CTkFrame(mode_card, fg_color="transparent")
-        mode_box.pack(fill="x", padx=10, pady=5)
-
-        self.sim_switch = ctk.CTkSwitch(mode_box, text="Enable Simulation Mode (No Hardware Required)", font=("Segoe UI", 14, "bold"), command=self.toggle_simulation)
+        sim = t.card(status_row)
+        sim.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+        t.eyebrow(sim, "Simulation mode").pack(anchor="w", padx=18, pady=(14, 2))
+        ctk.CTkLabel(sim, text="Ride without hardware using generated data",
+                     font=t.font(12), text_color=t.TEXT_MUTED).pack(anchor="w", padx=18)
+        self.sim_switch = ctk.CTkSwitch(sim, text="Enabled", font=t.font(13, "bold"), text_color=t.TEXT,
+                                        progress_color=t.ACCENT, command=self.toggle_simulation)
         if self.trainer.simulation_mode:
             self.sim_switch.select()
-        self.sim_switch.pack(side="left", padx=5)
+        self.sim_switch.pack(anchor="w", padx=18, pady=(8, 14))
 
-        # Devices List & Scan Card
-        devices_card = ctk.CTkFrame(self, corner_radius=20)
-        devices_card.grid(row=2, column=0, sticky="nsew", padx=30, pady=15)
-
+        # Device list
+        devices_card = t.card(self)
+        devices_card.grid(row=2, column=0, sticky="nsew", padx=32, pady=(6, 24))
         devices_card.grid_columnconfigure(0, weight=1)
         devices_card.grid_rowconfigure(1, weight=1)
 
-        scan_box = ctk.CTkFrame(devices_card, fg_color="transparent")
-        scan_box.grid(row=0, column=0, sticky="ew", padx=20, pady=15)
-
-        ctk.CTkLabel(scan_box, text="Discovered BLE Devices", font=("Segoe UI", 16, "bold")).pack(side="left")
-        
-        self.scan_btn = ctk.CTkButton(scan_box, text="Scan Devices", fg_color="#2fa572", hover_color="#248a5e", corner_radius=10, height=38, font=("Segoe UI", 13, "bold"), command=self.start_scan)
+        head = ctk.CTkFrame(devices_card, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 8))
+        ctk.CTkLabel(head, text="Nearby devices", font=t.font(16, "bold"), text_color=t.TEXT).pack(side="left")
+        self.scan_btn = t.button(head, "Scan", self.start_scan, kind="primary", width=110, height=36)
         self.scan_btn.pack(side="right")
 
-        # Scrollable device list frame
-        self.device_list_frame = ctk.CTkScrollableFrame(devices_card, corner_radius=12)
-        self.device_list_frame.grid(row=1, column=0, sticky="nsew", padx=20, pady=(0, 20))
+        self.device_list_frame = ctk.CTkScrollableFrame(devices_card, fg_color="transparent", corner_radius=0)
+        self.device_list_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 8))
+        self._empty_state("Press Scan to look for your trainer and controller.")
 
-        # Status Footer
-        self.status_lbl = ctk.CTkLabel(devices_card, text="Status: Ready to scan or use simulation mode.", font=("Segoe UI", 13, "italic"), text_color=("gray40", "gray60"))
-        self.status_lbl.grid(row=2, column=0, pady=10)
+        self.status_lbl = ctk.CTkLabel(devices_card, text="", font=t.font(12), text_color=t.TEXT_MUTED)
+        self.status_lbl.grid(row=2, column=0, sticky="w", padx=20, pady=(0, 14))
+
+        self.refresh_device_status()
+
+    # --- Status cards -------------------------------------------------------------
+    def _device_status_card(self, master, caption: str, col: int) -> dict:
+        c = t.card(master)
+        c.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 8, 8))
+        t.eyebrow(c, caption).pack(anchor="w", padx=18, pady=(14, 2))
+        name = ctk.CTkLabel(c, text="", font=t.font(16, "bold"), text_color=t.TEXT)
+        name.pack(anchor="w", padx=18)
+        pill = t.StatusPill(c)
+        pill.pack(anchor="w", padx=18, pady=(8, 14))
+        return {"name": name, "pill": pill}
+
+    def _set_status_card(self, card: dict, device, label: str):
+        if device.simulation_mode:
+            card["name"].configure(text=f"{label} (simulated)")
+            card["pill"].set("Simulation", t.ACCENT)
+        elif device.is_connected:
+            card["name"].configure(text=device.address)
+            card["pill"].set("Connected", t.SUCCESS)
+        else:
+            card["name"].configure(text="Not paired")
+            card["pill"].set("Disconnected", t.TEXT_DIM)
+
+    def refresh_device_status(self):
+        self._set_status_card(self.trainer_card, self.trainer, "Trainer")
+        self._set_status_card(self.click_card, self.click, "Controller")
 
     def toggle_simulation(self):
         is_sim = self.sim_switch.get() == 1
         self.trainer.simulation_mode = is_sim
         self.click.simulation_mode = is_sim
-        status_text = "Simulation Mode Enabled." if is_sim else "Real BLE Mode Enabled. Click 'Scan Devices' to connect."
-        self.status_lbl.configure(text=status_text)
+        self.status_lbl.configure(text="Simulation enabled." if is_sim
+                                  else "Real Bluetooth mode. Press Scan to find your devices.")
+        self.refresh_device_status()
+
+    # --- Scanning -----------------------------------------------------------------
+    def _empty_state(self, text: str):
+        for widget in self.device_list_frame.winfo_children():
+            widget.destroy()
+        ctk.CTkLabel(self.device_list_frame, text=text, font=t.font(13), text_color=t.TEXT_MUTED).pack(pady=40)
 
     def start_scan(self):
-        self.status_lbl.configure(text="Scanning for BLE devices (5 seconds)...")
-        self.scan_btn.configure(state="disabled")
-        
+        self.status_lbl.configure(text="Scanning…")
+        self.scan_btn.configure(state="disabled", text="Scanning…")
+        self._empty_state("Looking for Bluetooth devices…")
+
+        def finish():
+            self.scan_btn.configure(state="normal", text="Scan")
+
         def on_error(e):
+            finish()
             self.status_lbl.configure(text=f"Scan error: {e}")
-            self.scan_btn.configure(state="normal")
+            self._empty_state("Scan failed. Is Bluetooth turned on?")
 
         def on_done(devices):
-            self.scan_btn.configure(state="normal")
+            finish()
             self.display_devices(devices)
 
         run_in_ui(self, BLEScanner.scan(timeout=3.0), on_done, on_error)
 
     def display_devices(self, devices):
-        # Clear existing widgets in device list
-        for widget in self.device_list_frame.winfo_children():
-            widget.destroy()
-
         if not devices:
-            ctk.CTkLabel(self.device_list_frame, text="No BLE devices found. Ensure Bluetooth is enabled.", font=("Segoe UI", 13)).pack(pady=20)
-            self.status_lbl.configure(text="Scan complete. No devices found.")
+            self._empty_state("No devices found. Make sure Bluetooth is on and the trainer is awake.")
+            self.status_lbl.configure(text="Scan complete.")
             return
 
-        self.status_lbl.configure(text=f"Scan complete. Found {len(devices)} devices.")
+        for widget in self.device_list_frame.winfo_children():
+            widget.destroy()
+        self.status_lbl.configure(text=f"Found {len(devices)} devices.")
 
+        # Trainers and controllers first, then by signal strength.
+        devices = sorted(devices, key=lambda d: (not (d["is_trainer"] or d["is_click"]), -d["rssi"]))
         for d in devices:
-            row = ctk.CTkFrame(self.device_list_frame, corner_radius=10)
-            row.pack(fill="x", padx=10, pady=5, ipadx=10, ipady=8)
+            self._device_row(d)
 
-            name = d["name"]
-            addr = d["address"]
-            rssi = d["rssi"]
-            is_trainer = d["is_trainer"]
-            is_click = d["is_click"]
+    def _device_row(self, d: dict):
+        relevant = d["is_trainer"] or d["is_click"]
+        row = ctk.CTkFrame(self.device_list_frame, fg_color=t.SURFACE_2 if relevant else "transparent",
+                           corner_radius=12)
+        row.pack(fill="x", padx=8, pady=3)
 
-            label_text = f"{name} ({addr}) [RSSI: {rssi} dBm]"
-            if is_trainer:
-                label_text += " — [Trainer]"
-            elif is_click:
-                label_text += " — [Zwift Click]"
+        kind = "Trainer" if d["is_trainer"] else "Controller" if d["is_click"] else ""
+        info = ctk.CTkFrame(row, fg_color="transparent")
+        info.pack(side="left", padx=14, pady=8)
+        ctk.CTkLabel(info, text=d["name"], font=t.font(14, "bold"),
+                     text_color=t.TEXT if relevant else t.TEXT_MUTED).pack(anchor="w")
+        sub = f"{kind}  ·  {d['address']}" if kind else d["address"]
+        ctk.CTkLabel(info, text=sub, font=t.font(11), text_color=t.TEXT_DIM).pack(anchor="w")
 
-            ctk.CTkLabel(row, text=label_text, font=("Segoe UI", 13)).pack(side="left", padx=10)
+        if d["is_trainer"]:
+            t.button(row, "Connect", lambda a=d["address"]: self.connect_trainer(a), kind="primary",
+                     width=100, height=32, font=t.font(13, "bold")).pack(side="right", padx=12)
+        elif d["is_click"]:
+            t.button(row, "Connect", lambda a=d["address"]: self.connect_click(a), kind="primary",
+                     width=100, height=32, font=t.font(13, "bold")).pack(side="right", padx=12)
 
-            if is_trainer:
-                connect_btn = ctk.CTkButton(row, text="Connect Trainer", fg_color="#2fa572", width=120, height=30, command=lambda a=addr: self.connect_trainer(a))
-                connect_btn.pack(side="right", padx=5)
-            elif is_click:
-                connect_btn = ctk.CTkButton(row, text="Connect Click", fg_color="#2fa572", width=120, height=30, command=lambda a=addr: self.connect_click(a))
-                connect_btn.pack(side="right", padx=5)
-            else:
-                connect_btn = ctk.CTkButton(row, text="Connect", width=90, height=30, command=lambda a=addr: self.connect_generic(a))
-                connect_btn.pack(side="right", padx=5)
+        ctk.CTkLabel(row, text=f"{_signal_bars(d['rssi'])}  {d['rssi']} dBm", font=t.font(11),
+                     text_color=t.TEXT_DIM).pack(side="right", padx=8)
 
+    # --- Connecting ---------------------------------------------------------------
     def connect_trainer(self, address: str):
-        self.status_lbl.configure(text=f"Connecting to Trainer ({address})...")
+        self.status_lbl.configure(text=f"Connecting to trainer ({address})…")
         self.trainer.address = address
         self.trainer.simulation_mode = False
-        run_in_ui(
-            self, self.trainer.connect(),
-            lambda ok: self.status_lbl.configure(text="Trainer Connected Successfully!" if ok else "Failed to connect to Trainer."),
-            lambda e: self.status_lbl.configure(text=f"Trainer connection error: {e}"),
-        )
+        self.sim_switch.deselect()
+
+        def done(ok):
+            self.status_lbl.configure(text="Trainer connected." if ok else "Could not connect to the trainer.")
+            self.refresh_device_status()
+
+        def error(e):
+            self.status_lbl.configure(text=f"Trainer connection error: {e}")
+            self.refresh_device_status()
+
+        run_in_ui(self, self.trainer.connect(), done, error)
+        self.refresh_device_status()
 
     def connect_click(self, address: str):
-        self.status_lbl.configure(text=f"Connecting to Zwift Click ({address})...")
+        self.status_lbl.configure(text=f"Connecting to controller ({address})…")
         self.click.address = address
         self.click.simulation_mode = False
-        run_in_ui(
-            self, self.click.connect(),
-            lambda ok: self.status_lbl.configure(text="Zwift Click Connected Successfully!" if ok else "Failed to connect to Zwift Click."),
-            lambda e: self.status_lbl.configure(text=f"Click connection error: {e}"),
-        )
 
-    def connect_generic(self, address: str):
-        self.status_lbl.configure(text=f"Connected to {address}")
+        def done(ok):
+            self.status_lbl.configure(text="Controller connected." if ok else "Could not connect to the controller.")
+            self.refresh_device_status()
+
+        def error(e):
+            self.status_lbl.configure(text=f"Controller connection error: {e}")
+            self.refresh_device_status()
+
+        run_in_ui(self, self.click.connect(), done, error)
+        self.refresh_device_status()

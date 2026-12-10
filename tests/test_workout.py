@@ -43,3 +43,9 @@ def test_zwo_parser_export_import(tmp_path):
     assert parsed.segments[0].duration == 300
     assert parsed.segments[0].power_low == 0.5
     assert parsed.segments[0].cadence == 90
+
+
+def test_segment_without_power_high_is_steady():
+    from src.workout.model import WorkoutSegment
+    seg = WorkoutSegment("Steady", 300, 0.8)
+    assert seg.power_high == 0.8

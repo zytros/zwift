@@ -6,9 +6,13 @@ class WorkoutSegment:
     name: str
     duration: int  # in seconds
     power_low: float  # fraction of FTP (e.g. 0.75 for 75%)
-    power_high: float = 0.75  # for ramps or range
+    power_high: Optional[float] = None  # end power for ramps; defaults to power_low (steady)
     cadence: Optional[int] = None
     description: str = ""
+
+    def __post_init__(self):
+        if self.power_high is None:
+            self.power_high = self.power_low
 
 @dataclass
 class Workout:

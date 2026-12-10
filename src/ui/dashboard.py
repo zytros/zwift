@@ -3,148 +3,277 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from typing import Optional
+from matplotlib.ticker import FuncFormatter
 from src.workout.engine import WorkoutEngine
 from src.ble.trainer import D500Trainer
 from src.ble import loop as ble_loop
+from src.ui import theme as t
+
 
 class DashboardView(ctk.CTkFrame):
     def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback):
-        super().__init__(master, fg_color="transparent")
+        super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.engine = engine
         self.trainer = trainer
         self.on_back_callback = on_back_callback
+        self.power_trace: list[tuple[int, int]] = []  # (workout second, watts)
+        self.finished = False
 
-        self.grid_columnconfigure(0, weight=4)
-        self.grid_columnconfigure(1, weight=5)
-        self.grid_rowconfigure(0, weight=0)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(3, weight=1)
 
-        # Top Bar
-        top_frame = ctk.CTkFrame(self, fg_color="transparent")
-        top_frame.grid(row=0, column=0, columnspan=2, sticky="ew", padx=20, pady=(15, 10))
-        
-        self.back_btn = ctk.CTkButton(top_frame, text="← Back to Hub", corner_radius=10, command=self.on_back_callback, width=130, height=38, font=("Segoe UI", 13, "bold"))
-        self.back_btn.pack(side="left")
-
-        self.title_lbl = ctk.CTkLabel(top_frame, text=f"Workout: {self.engine.workout.name}", font=("Segoe UI", 18, "bold"))
-        self.title_lbl.pack(side="left", padx=20)
-
-        # Left Column: Telemetry & Controls Card (Rounded corners 20)
-        left_panel = ctk.CTkFrame(self, corner_radius=20)
-        left_panel.grid(row=1, column=0, sticky="nsew", padx=20, pady=10)
-        
-        # Power Telemetry
-        self.power_val_lbl = ctk.CTkLabel(left_panel, text="0 W", font=("Segoe UI", 48, "bold"))
-        self.power_lbl = ctk.CTkLabel(left_panel, text="ACTUAL POWER", font=("Segoe UI", 12, "bold"), text_color=("gray40", "gray60"))
-        self.power_lbl.pack(pady=(25, 0))
-        self.power_val_lbl.pack(pady=(0, 10))
-
-        # Target Power (ERG)
-        self.target_val_lbl = ctk.CTkLabel(left_panel, text="0 W", font=("Segoe UI", 34, "bold"), text_color="#2fa572")
-        self.target_lbl = ctk.CTkLabel(left_panel, text="TARGET POWER (ERG)", font=("Segoe UI", 11, "bold"), text_color=("gray40", "gray60"))
-        self.target_lbl.pack(pady=(5, 0))
-        self.target_val_lbl.pack(pady=(0, 15))
-
-        # Secondary Metrics Card (Rounded corners 12)
-        metrics_frame = ctk.CTkFrame(left_panel, fg_color=("gray90", "gray20"), corner_radius=14)
-        metrics_frame.pack(fill="x", padx=25, pady=10, ipady=10)
-        
-        self.cadence_lbl = ctk.CTkLabel(metrics_frame, text="Cadence: 0 RPM", font=("Segoe UI", 14, "bold"))
-        self.cadence_lbl.pack(side="left", expand=True)
-        
-        self.hr_lbl = ctk.CTkLabel(metrics_frame, text="HR: 0 BPM", font=("Segoe UI", 14, "bold"))
-        self.hr_lbl.pack(side="right", expand=True)
-
-        self.time_lbl = ctk.CTkLabel(left_panel, text="Time: 00:00 / 00:00", font=("Segoe UI", 18, "bold"))
-        self.time_lbl.pack(pady=15)
-
-        # Controls
-        ctrl_frame = ctk.CTkFrame(left_panel, fg_color="transparent")
-        ctrl_frame.pack(pady=10, fill="x", padx=25)
-
-        self.start_btn = ctk.CTkButton(ctrl_frame, text="Start Session", fg_color="#2fa572", hover_color="#248a5e", font=("Segoe UI", 14, "bold"), corner_radius=12, height=44, command=self.toggle_start_pause)
-        self.start_btn.pack(side="left", expand=True, padx=5)
-
-        self.skip_btn = ctk.CTkButton(ctrl_frame, text="Skip Segment", font=("Segoe UI", 14, "bold"), corner_radius=12, height=44, command=self.engine.skip_segment)
-        self.skip_btn.pack(side="right", expand=True, padx=5)
-
-        intensity_frame = ctk.CTkFrame(left_panel, fg_color="transparent")
-        intensity_frame.pack(pady=15)
-        
-        ctk.CTkLabel(intensity_frame, text="Intensity Bias:", font=("Segoe UI", 13, "bold")).pack(side="left", padx=5)
-        ctk.CTkButton(intensity_frame, text="-5%", width=65, height=35, corner_radius=10, font=("Segoe UI", 13, "bold"), command=lambda: self.engine.adjust_intensity(-0.05)).pack(side="left", padx=4)
-        ctk.CTkButton(intensity_frame, text="+5%", width=65, height=35, corner_radius=10, font=("Segoe UI", 13, "bold"), command=lambda: self.engine.adjust_intensity(0.05)).pack(side="left", padx=4)
-
-        # Right Column: Workout Profile Chart Card (Rounded corners 20)
-        right_panel = ctk.CTkFrame(self, corner_radius=20)
-        right_panel.grid(row=1, column=1, sticky="nsew", padx=20, pady=10)
-        
-        self.fig, self.ax = plt.subplots(figsize=(6, 4.5), dpi=100)
-        self.update_chart_theme()
-        
-        self.canvas = FigureCanvasTkAgg(self.fig, master=right_panel)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=15, pady=15)
-        self.plot_workout_profile()
+        self._build_top_bar()
+        self._build_hero_row()
+        self._build_secondary_row()
+        self._build_chart()
+        self._build_controls()
 
         # Telemetry is read from the trainer in tick() on the Tk thread; BLE
         # notifications arrive on the BLE thread and must not touch widgets.
         self.engine.on_target_power_change = self.on_target_power_changed
+        self.on_target_power_changed(self.engine.get_target_power())
+        self.refresh()
 
-    def update_chart_theme(self):
-        is_dark = ctk.get_appearance_mode() == "Dark"
-        bg_color = '#2a2a2a' if is_dark else '#e4e4e4'
-        text_color = 'white' if is_dark else 'black'
-        
-        self.fig.patch.set_facecolor(bg_color)
-        self.ax.set_facecolor(bg_color)
-        self.ax.tick_params(colors=text_color, labelsize=10)
-        self.ax.xaxis.label.set_color(text_color)
-        self.ax.yaxis.label.set_color(text_color)
-        self.ax.title.set_color(text_color)
-        for spine in self.ax.spines.values():
-            spine.set_color(text_color)
+    # --- Layout -------------------------------------------------------------------
+    def _build_top_bar(self):
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.grid(row=0, column=0, sticky="ew", padx=24, pady=(20, 12))
+        bar.grid_columnconfigure(1, weight=1)
 
+        t.button(bar, "←  Hub", self.on_back_callback, kind="ghost", width=90, height=36,
+                 font=t.font(13, "bold")).grid(row=0, column=0, rowspan=2, sticky="w")
+
+        titles = ctk.CTkFrame(bar, fg_color="transparent")
+        titles.grid(row=0, column=1, sticky="w", padx=18)
+        ctk.CTkLabel(titles, text=self.engine.workout.name, font=t.font(20, "bold"),
+                     text_color=t.TEXT).pack(anchor="w")
+        ctk.CTkLabel(titles, text=f"by {self.engine.workout.author}  ·  FTP {self.engine.ftp} W",
+                     font=t.font(12), text_color=t.TEXT_MUTED).pack(anchor="w")
+
+        right = ctk.CTkFrame(bar, fg_color="transparent")
+        right.grid(row=0, column=2, sticky="e")
+        self.trainer_pill = t.StatusPill(right)
+        self.trainer_pill.pack(side="left", padx=(0, 18))
+        clock = ctk.CTkFrame(right, fg_color="transparent")
+        clock.pack(side="left")
+        t.eyebrow(clock, "Elapsed").pack(anchor="e")
+        self.time_lbl = ctk.CTkLabel(clock, text="00:00", font=t.font(26, "bold"), text_color=t.TEXT)
+        self.time_lbl.pack(anchor="e")
+        self.total_lbl = ctk.CTkLabel(clock, text="", font=t.font(12), text_color=t.TEXT_MUTED)
+        self.total_lbl.pack(anchor="e")
+
+    def _build_hero_row(self):
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.grid(row=1, column=0, sticky="ew", padx=24, pady=6)
+        row.grid_columnconfigure((0, 1, 2), weight=1, uniform="hero")
+
+        self.power_tile = t.StatTile(row, "Power", "W", value_size=72)
+        self.power_tile.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+
+        # Interval card: name, countdown, progress, next segment
+        interval = t.card(row)
+        interval.grid(row=0, column=1, sticky="nsew", padx=8)
+        t.eyebrow(interval, "Interval").pack(anchor="w", padx=18, pady=(14, 0))
+        self.seg_name_lbl = ctk.CTkLabel(interval, text="", font=t.font(16, "bold"), text_color=t.TEXT)
+        self.seg_name_lbl.pack(anchor="w", padx=18)
+        self.seg_rem_lbl = ctk.CTkLabel(interval, text="--:--", font=t.font(48, "bold"), text_color=t.TEXT)
+        self.seg_rem_lbl.pack(anchor="w", padx=18)
+        self.seg_progress = ctk.CTkProgressBar(interval, height=8, corner_radius=4,
+                                               fg_color=t.SURFACE_2, progress_color=t.ACCENT)
+        self.seg_progress.set(0)
+        self.seg_progress.pack(fill="x", padx=18, pady=(4, 6))
+        self.next_lbl = ctk.CTkLabel(interval, text="", font=t.font(12), text_color=t.TEXT_MUTED)
+        self.next_lbl.pack(anchor="w", padx=18, pady=(0, 12))
+
+        self.target_tile = t.StatTile(row, "Target · ERG", "W", value_size=72, value_color=t.ACCENT)
+        self.target_tile.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+
+    def _build_secondary_row(self):
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.grid(row=2, column=0, sticky="ew", padx=24, pady=6)
+        row.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="sec")
+
+        self.cadence_tile = t.StatTile(row, "Cadence", "rpm", value_size=32)
+        self.hr_tile = t.StatTile(row, "Heart rate", "bpm", value_size=32, value_color=t.HR_COLOR)
+        self.speed_tile = t.StatTile(row, "Speed", "km/h", value_size=32)
+        self.avg_tile = t.StatTile(row, "Avg power", "W", value_size=32)
+        for i, tile in enumerate((self.cadence_tile, self.hr_tile, self.speed_tile, self.avg_tile)):
+            tile.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0 if i == 3 else 8))
+
+    def _build_chart(self):
+        chart_card = t.card(self)
+        chart_card.grid(row=3, column=0, sticky="nsew", padx=24, pady=6)
+
+        self.fig, self.ax = plt.subplots(figsize=(8, 2.4), dpi=100, layout="constrained")
+        self.canvas = FigureCanvasTkAgg(self.fig, master=chart_card)
+        widget = self.canvas.get_tk_widget()
+        widget.configure(bg=t.SURFACE, highlightthickness=0)
+        widget.pack(fill="both", expand=True, padx=14, pady=12)
+        self._cursor = None
+        self._done_span = None
+        self._trace_line = None
+        self.plot_workout_profile()
+
+    def _build_controls(self):
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.grid(row=4, column=0, sticky="ew", padx=24, pady=(6, 20))
+        bar.grid_columnconfigure(1, weight=1)
+
+        self.start_btn = t.button(bar, "Start", self.toggle_start_pause, kind="success",
+                                  width=170, height=50, font=t.font(16, "bold"))
+        self.start_btn.grid(row=0, column=0, sticky="w")
+
+        self.skip_btn = t.button(bar, "Skip interval  →", self.engine.skip_segment, kind="ghost",
+                                 width=150, height=50)
+        self.skip_btn.grid(row=0, column=1, sticky="w", padx=12)
+
+        intensity = t.card(bar, corner_radius=14)
+        intensity.grid(row=0, column=2, sticky="e")
+        t.button(intensity, "−", lambda: self.adjust_intensity(-0.05), kind="subtle",
+                 width=44, height=40, font=t.font(20, "bold")).pack(side="left", padx=(6, 0), pady=5)
+        box = ctk.CTkFrame(intensity, fg_color="transparent")
+        box.pack(side="left", padx=14)
+        t.eyebrow(box, "Intensity").pack()
+        self.intensity_lbl = ctk.CTkLabel(box, text="100%", font=t.font(18, "bold"), text_color=t.TEXT)
+        self.intensity_lbl.pack()
+        t.button(intensity, "+", lambda: self.adjust_intensity(0.05), kind="subtle",
+                 width=44, height=40, font=t.font(20, "bold")).pack(side="left", padx=(0, 6), pady=5)
+
+    # --- Chart ----------------------------------------------------------------------
     def plot_workout_profile(self):
-        self.ax.clear()
-        self.update_chart_theme()
-        
-        times = []
-        powers = []
-        t = 0
+        ax = self.ax
+        ax.clear()
+        self.fig.patch.set_facecolor(t.SURFACE)
+        ax.set_facecolor(t.SURFACE)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(t.BORDER)
+        ax.tick_params(colors=t.TEXT_MUTED, labelsize=9, length=0)
+        ax.grid(axis="y", color=t.BORDER, linewidth=0.8)
+        ax.set_axisbelow(True)
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: t.fmt_time(x)))
+
+        ftp = self.engine.ftp
+        start = 0
+        peak = 0.0
         for seg in self.engine.workout.segments:
-            times.extend([t, t + seg.duration])
-            powers.extend([seg.power_low * self.engine.ftp, seg.power_high * self.engine.ftp])
-            t += seg.duration
+            # Draw ramps as thin steps so each slice gets its own zone colour.
+            steps = max(1, min(40, seg.duration // 15)) if seg.power_low != seg.power_high else 1
+            step = seg.duration / steps
+            for i in range(steps):
+                frac = seg.power_low + (seg.power_high - seg.power_low) * ((i + 0.5) / steps)
+                x0 = start + i * step
+                ax.fill_between([x0, x0 + step], 0, frac * ftp, color=t.zone_for(frac)[2],
+                                linewidth=0, alpha=0.9)
+                peak = max(peak, frac)
+            start += seg.duration
 
-        line_color = "#2fa572" if ctk.get_appearance_mode() == "Dark" else "#1f7a50"
-        self.ax.plot(times, powers, color=line_color, linewidth=2.5)
-        self.ax.fill_between(times, powers, color=line_color, alpha=0.25)
-        self.ax.set_title("Workout Power Profile", fontsize=14, fontweight='bold', pad=12)
-        self.ax.set_xlabel("Time (seconds)", fontsize=11)
-        self.ax.set_ylabel("Power (Watts)", fontsize=11)
-        self.canvas.draw()
+        total = max(1, self.engine.total_duration)
+        ax.set_xlim(0, total)
+        ax.set_ylim(0, max(peak * ftp, ftp) * 1.15)
+        ax.axhline(ftp, color=t.TEXT_DIM, linewidth=1, linestyle=(0, (4, 4)))
+        ax.text(total, ftp, " FTP", color=t.TEXT_DIM, fontsize=8, va="center", ha="left", clip_on=False)
 
+        self._done_span = ax.axvspan(0, 0, color=t.BG, alpha=0.55, linewidth=0)
+        self._cursor = ax.axvline(0, color=t.TEXT, linewidth=2)
+        (self._trace_line,) = ax.plot([], [], color=t.TEXT, linewidth=1.4)
+        self.canvas.draw_idle()
+
+    def _update_chart_progress(self):
+        now = self.engine.current_time
+        self._cursor.set_xdata([now, now])
+        if hasattr(self._done_span, "set_width"):  # matplotlib >= 3.9 returns a Rectangle
+            self._done_span.set_width(now)
+        else:  # older versions return a Polygon
+            self._done_span.set_xy([[0, 0], [0, 1], [now, 1], [now, 0]])
+        if self.power_trace:
+            xs, ys = zip(*self.power_trace)
+            self._trace_line.set_data(xs, ys)
+        self.canvas.draw_idle()
+
+    # --- Actions --------------------------------------------------------------------
     def toggle_start_pause(self):
+        if self.finished:
+            return
         if not self.engine.is_running:
             self.engine.is_running = True
             self.engine.is_paused = False
-            self.start_btn.configure(text="Pause Session", fg_color="#d97706", hover_color="#b45309")
         else:
-            if not self.engine.is_paused:
-                self.engine.is_paused = True
-                self.start_btn.configure(text="Resume Session", fg_color="#2fa572", hover_color="#248a5e")
-            else:
-                self.engine.is_paused = False
-                self.start_btn.configure(text="Pause Session", fg_color="#d97706", hover_color="#b45309")
+            self.engine.is_paused = not self.engine.is_paused
+        self._refresh_start_button()
 
+    def _refresh_start_button(self):
+        if self.finished:
+            self.start_btn.configure(text="Finished", state="disabled", fg_color=t.SURFACE_2,
+                                     text_color_disabled=t.TEXT_MUTED)
+        elif self.engine.is_running and not self.engine.is_paused:
+            self.start_btn.configure(text="Pause", fg_color=t.WARNING, hover_color=t.WARNING_HOVER)
+        else:
+            label = "Resume" if self.engine.is_running else "Start"
+            self.start_btn.configure(text=label, fg_color=t.SUCCESS, hover_color=t.SUCCESS_HOVER)
+
+    def adjust_intensity(self, delta: float):
+        self.engine.adjust_intensity(delta)
+        self.intensity_lbl.configure(text=f"{round(self.engine.intensity_bias * 100)}%")
+        if self.engine.is_running:
+            target = self.engine.get_target_power()
+            self.on_target_power_changed(target)
+            ble_loop.submit(self.trainer.set_target_power(target))
+
+    # --- Updates --------------------------------------------------------------------
     def update_telemetry(self, power: int, cadence: int, speed: float, hr: int):
-        self.power_val_lbl.configure(text=f"{power} W")
-        self.cadence_lbl.configure(text=f"Cadence: {cadence} RPM")
-        self.hr_lbl.configure(text=f"HR: {hr} BPM")
+        frac = power / self.engine.ftp if self.engine.ftp else 0
+        zone, label, color = t.zone_for(frac)
+        self.power_tile.set(power, sub=f"{label}  ·  {round(frac * 100)}% FTP" if power else "Start pedalling",
+                            color=color if power else t.TEXT)
+        self.cadence_tile.set(cadence or "--")
+        self.hr_tile.set(hr or "--")
+        self.speed_tile.set(f"{speed:.1f}" if speed else "--")
 
     def on_target_power_changed(self, target_watts: int):
-        self.target_val_lbl.configure(text=f"{target_watts} W")
+        frac = target_watts / self.engine.ftp if self.engine.ftp else 0
+        _, label, color = t.zone_for(frac)
+        self.target_tile.set(target_watts, sub=f"{label}  ·  {round(frac * 100)}% FTP", color=color)
+
+    def refresh(self):
+        """Redraw everything derived from engine state (time, interval, chart)."""
+        e = self.engine
+        self.time_lbl.configure(text=t.fmt_time(e.current_time))
+        self.total_lbl.configure(text=f"of {t.fmt_time(e.total_duration)}  ·  "
+                                      f"{t.fmt_time(e.total_duration - e.current_time)} left")
+
+        seg, seg_elapsed, seg_rem = e.get_current_segment_and_time()
+        if seg:
+            self.seg_name_lbl.configure(text=seg.name)
+            self.seg_rem_lbl.configure(text=t.fmt_time(seg_rem))
+            self.seg_progress.set(seg_elapsed / seg.duration if seg.duration else 0)
+            self.seg_progress.configure(progress_color=t.zone_for(seg.power_low)[2])
+            segs = e.workout.segments
+            idx = segs.index(seg)
+            if idx + 1 < len(segs):
+                nxt = segs[idx + 1]
+                self.next_lbl.configure(text=f"Next: {nxt.name}  ·  {round(nxt.power_low * e.ftp)} W "
+                                             f"for {t.fmt_time(nxt.duration)}")
+            else:
+                self.next_lbl.configure(text="Last interval")
+        else:
+            self.seg_name_lbl.configure(text="Workout complete")
+            self.seg_rem_lbl.configure(text="00:00")
+            self.seg_progress.set(1)
+            self.next_lbl.configure(text="Nice work!")
+
+        if self.power_trace:
+            avg = round(sum(p for _, p in self.power_trace) / len(self.power_trace))
+            self.avg_tile.set(avg)
+
+        if self.trainer.simulation_mode:
+            self.trainer_pill.set("Simulation", t.ACCENT)
+        elif self.trainer.is_connected:
+            self.trainer_pill.set("Trainer connected", t.SUCCESS)
+        else:
+            self.trainer_pill.set("Trainer offline", t.DANGER)
+
+        self._update_chart_progress()
 
     def tick(self):
         if self.engine.is_running and not self.engine.is_paused:
@@ -152,13 +281,19 @@ class DashboardView(ctk.CTkFrame):
             if target is not None:
                 ble_loop.submit(self.trainer.set_target_power(target))
 
+        if not self.finished and self.engine.current_time >= self.engine.total_duration > 0 \
+                and not self.engine.is_running:
+            self.finished = True
+            self._refresh_start_button()
+
         self.trainer.update_simulation(self.engine.is_running, self.engine.is_paused)
         self.update_telemetry(self.trainer.power, self.trainer.cadence, self.trainer.speed, self.trainer.heart_rate)
 
-        if self.engine.is_running:
-            _, seg_elapsed, seg_rem = self.engine.get_current_segment_and_time()
-            cur_min = self.engine.current_time // 60
-            cur_sec = self.engine.current_time % 60
-            tot_min = self.engine.total_duration // 60
-            tot_sec = self.engine.total_duration % 60
-            self.time_lbl.configure(text=f"Time: {cur_min:02d}:{cur_sec:02d} / {tot_min:02d}:{tot_sec:02d}")
+        if self.engine.is_running and not self.engine.is_paused:
+            self.power_trace.append((self.engine.current_time, self.trainer.power))
+
+        self.refresh()
+
+    def destroy(self):
+        plt.close(self.fig)
+        super().destroy()

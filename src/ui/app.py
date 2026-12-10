@@ -1,5 +1,5 @@
 import customtkinter as ctk
-import os
+from tkinter import filedialog
 from typing import List
 from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
@@ -9,15 +9,50 @@ from src.ble.click import ZwiftClick
 from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
+from src.ui import theme as t
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
+
+class ProfileStrip(ctk.CTkCanvas):
+    """Compact zone-coloured bar chart of a workout, drawn on a plain Tk canvas."""
+
+    def __init__(self, master, workout: Workout, height: int = 90):
+        super().__init__(master, height=height, bg=t.SURFACE, highlightthickness=0)
+        self.workout = workout
+        self.bind("<Configure>", lambda _e: self.redraw())
+
+    def redraw(self):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        total = self.workout.total_duration
+        if total <= 0 or w <= 1:
+            return
+        peak = max(max(s.power_low, s.power_high) for s in self.workout.segments)
+        scale = (h - 4) / max(peak, 1.0)
+        x = 0.0
+        for seg in self.workout.segments:
+            seg_w = seg.duration / total * w
+            steps = max(1, int(seg_w // 6)) if seg.power_low != seg.power_high else 1
+            for i in range(steps):
+                frac = seg.power_low + (seg.power_high - seg.power_low) * ((i + 0.5) / steps)
+                x0 = x + i * seg_w / steps
+                x1 = x0 + seg_w / steps
+                self.create_rectangle(x0, h - frac * scale, x1 + 0.5, h, fill=t.zone_for(frac)[2], width=0)
+            x += seg_w
+        ftp_y = h - scale
+        self.create_line(0, ftp_y, w, ftp_y, fill=t.TEXT_DIM, dash=(4, 4))
+
+
 class ZwiftTrainerApp(ctk.CTk):
     def __init__(self):
         super().__init__()
+        t.configure_rendering()
         self.title("Van Rysel D500 Trainer - Standalone App")
-        self.geometry("1100x720")
+        self.geometry("1200x820")
+        self.minsize(1000, 720)
+        self.configure(fg_color=t.BG)
 
         self.ftp = 200
         self.trainer = D500Trainer("D500-Trainer", simulation_mode=True)
@@ -51,105 +86,130 @@ class ZwiftTrainerApp(ctk.CTk):
 
     def show_home_view(self):
         self.clear_view()
-        self.current_view = ctk.CTkFrame(self, fg_color="transparent")
-        self.current_view.pack(fill="both", expand=True, padx=35, pady=35)
+        view = ctk.CTkFrame(self, fg_color=t.BG, corner_radius=0)
+        self.current_view = view
+        view.pack(fill="both", expand=True)
+        view.grid_columnconfigure((0, 1), weight=1, uniform="home")
+        view.grid_rowconfigure(2, weight=1)
 
-        # Top Bar with Theme Switch
-        top_bar = ctk.CTkFrame(self.current_view, fg_color="transparent")
-        top_bar.pack(fill="x", pady=(0, 15))
+        # Header
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=36, pady=(32, 20))
+        t.eyebrow(header, "Indoor training").pack(anchor="w")
+        ctk.CTkLabel(header, text="Ready to ride?", font=t.font(34, "bold"), text_color=t.TEXT).pack(anchor="w")
+        ctk.CTkLabel(header, text="Structured ERG workouts for your Van Rysel D500 and Zwift Click",
+                     font=t.font(14), text_color=t.TEXT_MUTED).pack(anchor="w")
 
-        connect_devices_btn = ctk.CTkButton(top_bar, text="Bluetooth Devices", fg_color="#1f538d", hover_color="#143c6d", font=("Segoe UI", 13, "bold"), corner_radius=10, command=self.show_connection_view)
-        connect_devices_btn.pack(side="left")
+        # Workout card (spans both columns)
+        w = self.current_workout
+        workout_card = t.card(view)
+        workout_card.grid(row=1, column=0, columnspan=2, sticky="ew", padx=36, pady=8)
+        workout_card.grid_columnconfigure(0, weight=1)
+        t.eyebrow(workout_card, "Selected workout").grid(row=0, column=0, sticky="w", padx=22, pady=(18, 0))
+        ctk.CTkLabel(workout_card, text=w.name, font=t.font(22, "bold"), text_color=t.TEXT
+                     ).grid(row=1, column=0, sticky="w", padx=22)
+        meta = f"{t.fmt_time(w.total_duration)}  ·  {len(w.segments)} intervals  ·  by {w.author}"
+        ctk.CTkLabel(workout_card, text=meta, font=t.font(13), text_color=t.TEXT_MUTED
+                     ).grid(row=2, column=0, sticky="w", padx=22)
 
-        theme_switch = ctk.CTkSwitch(top_bar, text="Dark Mode", font=("Segoe UI", 13, "bold"), command=self.toggle_theme)
-        if ctk.get_appearance_mode() == "Dark":
-            theme_switch.select()
-        theme_switch.pack(side="right")
+        actions = ctk.CTkFrame(workout_card, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=3, sticky="e", padx=22, pady=(18, 0))
+        t.button(actions, "Import .zwo", self.import_zwo, kind="ghost", width=130, height=46).pack(side="left", padx=(0, 10))
+        t.button(actions, "Start workout", self.show_dashboard, kind="success", width=190, height=46,
+                 font=t.font(16, "bold")).pack(side="left")
 
-        # Title & Subtitle Card
-        header_card = ctk.CTkFrame(self.current_view, corner_radius=20)
-        header_card.pack(fill="x", pady=(0, 25), ipadx=25, ipady=22)
+        self.profile_strip = ProfileStrip(workout_card, w, height=90)
+        self.profile_strip.grid(row=3, column=0, columnspan=2, sticky="ew", padx=22, pady=(14, 20))
 
-        title = ctk.CTkLabel(header_card, text="Van Rysel D500 Training Hub", font=("Segoe UI", 28, "bold"))
-        title.pack(anchor="w", padx=10, pady=(5, 5))
-        
-        subtitle = ctk.CTkLabel(header_card, text="Standalone ERG workout companion for Van Rysel trainer and Zwift Click", font=("Segoe UI", 14), text_color=("gray30", "gray70"))
-        subtitle.pack(anchor="w", padx=10, pady=(0, 5))
-
-        # Main Content Grid Frame
-        content_frame = ctk.CTkFrame(self.current_view, fg_color="transparent")
-        content_frame.pack(fill="both", expand=True)
-
-        content_frame.grid_columnconfigure(0, weight=1)
-        content_frame.grid_columnconfigure(1, weight=1)
-
-        # Left Column: Settings & FTP Card
-        left_card = ctk.CTkFrame(content_frame, corner_radius=20)
-        left_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12), pady=10)
-
-        ctk.CTkLabel(left_card, text="Rider Settings", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=25, pady=(25, 15))
-
-        ftp_box = ctk.CTkFrame(left_card, fg_color="transparent")
-        ftp_box.pack(fill="x", padx=25, pady=10)
-        ctk.CTkLabel(ftp_box, text="Functional Threshold Power (FTP):", font=("Segoe UI", 14)).pack(side="left")
-        
-        self.ftp_entry = ctk.CTkEntry(ftp_box, width=90, height=38, corner_radius=10, font=("Segoe UI", 15, "bold"))
+        # Rider card
+        rider = t.card(view)
+        rider.grid(row=2, column=0, sticky="nsew", padx=(36, 8), pady=(8, 32))
+        t.eyebrow(rider, "Rider").pack(anchor="w", padx=22, pady=(18, 0))
+        ctk.CTkLabel(rider, text="Functional Threshold Power", font=t.font(16, "bold"), text_color=t.TEXT
+                     ).pack(anchor="w", padx=22)
+        ctk.CTkLabel(rider, text="All workout targets are scaled to your FTP.", font=t.font(12),
+                     text_color=t.TEXT_MUTED).pack(anchor="w", padx=22)
+        ftp_row = ctk.CTkFrame(rider, fg_color="transparent")
+        ftp_row.pack(anchor="w", padx=22, pady=16)
+        self.ftp_entry = ctk.CTkEntry(ftp_row, width=110, height=46, corner_radius=12, font=t.font(22, "bold"),
+                                      fg_color=t.SURFACE_2, border_color=t.BORDER, text_color=t.TEXT, justify="center")
         self.ftp_entry.insert(0, str(self.ftp))
-        self.ftp_entry.pack(side="right", padx=5)
+        self.ftp_entry.pack(side="left")
+        self.ftp_entry.bind("<Return>", lambda _e: self.update_ftp())
+        ctk.CTkLabel(ftp_row, text="W", font=t.font(16, "bold"), text_color=t.TEXT_MUTED).pack(side="left", padx=(8, 16))
+        t.button(ftp_row, "Save", self.update_ftp, kind="primary", width=90, height=46).pack(side="left")
+        self.ftp_msg = ctk.CTkLabel(rider, text="", font=t.font(12), text_color=t.TEXT_MUTED)
+        self.ftp_msg.pack(anchor="w", padx=22)
 
-        save_ftp_btn = ctk.CTkButton(left_card, text="Update FTP", font=("Segoe UI", 14, "bold"), corner_radius=12, command=self.update_ftp, height=42)
-        save_ftp_btn.pack(padx=25, pady=25, fill="x")
+        zones = ctk.CTkFrame(rider, fg_color="transparent")
+        zones.pack(fill="x", padx=22, pady=(6, 18))
+        self.zone_labels = []
+        lower = 0.0
+        for upper, label, color in t.ZONES:
+            row = ctk.CTkFrame(zones, fg_color="transparent")
+            row.pack(fill="x", pady=1)
+            ctk.CTkFrame(row, width=10, height=10, corner_radius=3, fg_color=color).pack(side="left", padx=(0, 8))
+            ctk.CTkLabel(row, text=label, font=t.font(12), text_color=t.TEXT).pack(side="left")
+            rng = ctk.CTkLabel(row, text="", font=t.font(12), text_color=t.TEXT_MUTED)
+            rng.pack(side="right")
+            self.zone_labels.append((lower, upper, rng))
+            lower = upper
+        self._refresh_zone_labels()
 
-        # Right Column: Workout Actions Card
-        right_card = ctk.CTkFrame(content_frame, corner_radius=20)
-        right_card.grid(row=0, column=1, sticky="nsew", padx=(12, 0), pady=10)
+        # Devices card
+        devices = t.card(view)
+        devices.grid(row=2, column=1, sticky="nsew", padx=(8, 36), pady=(8, 32))
+        t.eyebrow(devices, "Devices").pack(anchor="w", padx=22, pady=(18, 0))
+        ctk.CTkLabel(devices, text="Your equipment", font=t.font(16, "bold"), text_color=t.TEXT
+                     ).pack(anchor="w", padx=22)
+        for label, dev in (("Van Rysel D500", self.trainer), ("Zwift Click", self.click)):
+            row = ctk.CTkFrame(devices, fg_color=t.SURFACE_2, corner_radius=12)
+            row.pack(fill="x", padx=22, pady=(12, 0))
+            ctk.CTkLabel(row, text=label, font=t.font(14, "bold"), text_color=t.TEXT).pack(side="left", padx=14, pady=12)
+            pill = t.StatusPill(row)
+            pill.configure(fg_color=t.SURFACE)
+            pill.pack(side="right", padx=12)
+            if dev.simulation_mode:
+                pill.set("Simulation", t.ACCENT)
+            elif dev.is_connected:
+                pill.set("Connected", t.SUCCESS)
+            else:
+                pill.set("Disconnected", t.TEXT_DIM)
+        t.button(devices, "Pair devices", self.show_connection_view, kind="ghost", height=42
+                 ).pack(fill="x", padx=22, pady=18, side="bottom")
 
-        ctk.CTkLabel(right_card, text="Workout Selection", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=25, pady=(25, 15))
-
-        current_w_lbl = ctk.CTkLabel(right_card, text=f"Loaded: {self.current_workout.name}", font=("Segoe UI", 14, "italic"), text_color=("gray30", "gray70"))
-        current_w_lbl.pack(anchor="w", padx=25, pady=5)
-
-        start_workout_btn = ctk.CTkButton(right_card, text="Start Workout Session", fg_color="#2fa572", hover_color="#248a5e", font=("Segoe UI", 16, "bold"), corner_radius=12, height=48, command=self.show_dashboard)
-        start_workout_btn.pack(padx=25, pady=15, fill="x")
-
-        load_zwo_btn = ctk.CTkButton(right_card, text="Import .ZWO Workout File", font=("Segoe UI", 14), corner_radius=12, height=42, command=self.import_zwo)
-        load_zwo_btn.pack(padx=25, pady=10, fill="x")
-
-        # Bottom Connection Status Card
-        status_card = ctk.CTkFrame(self.current_view, corner_radius=16)
-        status_card.pack(fill="x", pady=(25, 0), ipady=8)
-        
-        mode_str = "Simulation Mode Active" if self.trainer.simulation_mode else ("Connected" if self.trainer.is_connected else "Disconnected")
-        status_lbl = ctk.CTkLabel(status_card, text=f"● Trainer: Van Rysel D500 ({mode_str})  |  ● Click Remote: Connected", text_color="#2fa572", font=("Segoe UI", 13, "bold"))
-        status_lbl.pack(pady=10)
-
-    def toggle_theme(self):
-        current = ctk.get_appearance_mode()
-        if current == "Dark":
-            ctk.set_appearance_mode("Light")
-        else:
-            ctk.set_appearance_mode("Dark")
+    def _refresh_zone_labels(self):
+        for lower, upper, lbl in self.zone_labels:
+            lo = round(lower * self.ftp)
+            lbl.configure(text=f"{lo}+ W" if upper == float("inf") else f"{lo}–{round(upper * self.ftp) - 1} W")
 
     def update_ftp(self):
         try:
             val = int(self.ftp_entry.get())
-            if 50 <= val <= 500:
-                self.ftp = val
-                self.engine.ftp = val
         except ValueError:
-            pass
+            val = 0
+        if 50 <= val <= 500:
+            self.ftp = val
+            self.engine.ftp = val
+            self.ftp_msg.configure(text=f"FTP saved: {val} W", text_color=t.SUCCESS)
+            self._refresh_zone_labels()
+        else:
+            self.ftp_msg.configure(text="Enter a value between 50 and 500 W", text_color=t.DANGER)
 
     def import_zwo(self):
-        default_path = "sample_workout.zwo"
-        if not os.path.exists(default_path):
-            ZWOParser.export_to_zwo(self.current_workout, default_path)
-        
+        path = filedialog.askopenfilename(
+            title="Import workout",
+            filetypes=[("Zwift workout", "*.zwo"), ("All files", "*.*")],
+        )
+        if not path:
+            return
         try:
-            self.current_workout = ZWOParser.parse_file(default_path)
+            self.current_workout = ZWOParser.parse_file(path)
             self.engine = WorkoutEngine(self.current_workout, ftp=self.ftp)
             print(f"Loaded workout: {self.current_workout.name}")
         except Exception as e:
             print(f"Error loading ZWO: {e}")
+        self.show_home_view()
 
     def show_dashboard(self):
         self.clear_view()
