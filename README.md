@@ -13,11 +13,11 @@ A standalone Python desktop application designed for the **Van Rysel Home Traine
   - Import standard Zwift `.zwo` XML workout files.
   - Export and save custom workouts.
 - **Real-Time Dashboard & Telemetry:**
-  - Live Power (W), Target Power (W), Cadence (RPM), and Heart Rate (BPM).
+  - Live Power (W), Target Power (W), Cadence (RPM), Speed (km/h), and Heart Rate (BPM).
   - Elapsed and remaining time tracking.
   - Interactive workout profile chart (`matplotlib`).
   - Play/Pause, Skip Segment, and Intensity adjustments (`+/- 5%`).
-- **Simulation Mode:** Fully testable and runnable without physical hardware connected.
+- **Simulation Mode:** Fully interactive simulation mode generating realistic live power, cadence, and heart rate data so you can test and use the UI without physical trainer hardware connected.
 
 ---
 
@@ -32,7 +32,7 @@ zwift-trainer-app/
 ├── src/
 │   ├── ble/
 │   │   ├── scanner.py   # BLE device discovery
-│   │   ├── trainer.py   # Van Rysel D500 FTMS & Power controller
+│   │   ├── trainer.py   # Van Rysel D500 FTMS & Power controller (with simulation mode)
 │   │   └── click.py     # Zwift Click controller
 │   ├── workout/
 │   │   ├── model.py     # Workout and Segment data classes
