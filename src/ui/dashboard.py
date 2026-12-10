@@ -1,4 +1,5 @@
 import customtkinter as ctk
+from types import SimpleNamespace
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -20,7 +21,8 @@ class DashboardView(ctk.CTkFrame):
         self.finished = False
 
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(3, weight=1)
+        # The two tile rows and the chart split the spare height equally.
+        self.grid_rowconfigure((1, 2, 3), weight=1, uniform="rows")
 
         self._build_top_bar()
         self._build_hero_row()
@@ -64,10 +66,11 @@ class DashboardView(ctk.CTkFrame):
 
     def _build_hero_row(self):
         row = ctk.CTkFrame(self, fg_color="transparent")
-        row.grid(row=1, column=0, sticky="ew", padx=24, pady=6)
+        row.grid(row=1, column=0, sticky="nsew", padx=24, pady=6)
+        row.grid_rowconfigure(0, weight=1)
         row.grid_columnconfigure((0, 1, 2), weight=1, uniform="hero")
 
-        self.power_tile = t.StatTile(row, "Power", "W", value_size=72)
+        self.power_tile = t.StatTile(row, "Power", "W", value_size=96)
         self.power_tile.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         # Interval card: name, countdown, progress, next segment
@@ -76,7 +79,7 @@ class DashboardView(ctk.CTkFrame):
         t.eyebrow(interval, "Interval").pack(anchor="w", padx=18, pady=(14, 0))
         self.seg_name_lbl = ctk.CTkLabel(interval, text="", font=t.font(16, "bold"), text_color=t.TEXT)
         self.seg_name_lbl.pack(anchor="w", padx=18)
-        self.seg_rem_lbl = ctk.CTkLabel(interval, text="--:--", font=t.font(48, "bold"), text_color=t.TEXT)
+        self.seg_rem_lbl = ctk.CTkLabel(interval, text="--:--", font=t.font(72, "bold"), text_color=t.TEXT)
         self.seg_rem_lbl.pack(anchor="w", padx=18)
         self.seg_progress = ctk.CTkProgressBar(interval, height=8, corner_radius=4,
                                                fg_color=t.SURFACE_2, progress_color=t.ACCENT)
@@ -85,18 +88,19 @@ class DashboardView(ctk.CTkFrame):
         self.next_lbl = ctk.CTkLabel(interval, text="", font=t.font(12), text_color=t.TEXT_MUTED)
         self.next_lbl.pack(anchor="w", padx=18, pady=(0, 12))
 
-        self.target_tile = t.StatTile(row, "Target · ERG", "W", value_size=72, value_color=t.ACCENT)
+        self.target_tile = t.StatTile(row, "Target · ERG", "W", value_size=96, value_color=t.ACCENT)
         self.target_tile.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
 
     def _build_secondary_row(self):
         row = ctk.CTkFrame(self, fg_color="transparent")
-        row.grid(row=2, column=0, sticky="ew", padx=24, pady=6)
+        row.grid(row=2, column=0, sticky="nsew", padx=24, pady=6)
+        row.grid_rowconfigure(0, weight=1)
         row.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="sec")
 
-        self.cadence_tile = t.StatTile(row, "Cadence", "rpm", value_size=32)
-        self.hr_tile = t.StatTile(row, "Heart rate", "bpm", value_size=32, value_color=t.HR_COLOR)
-        self.speed_tile = t.StatTile(row, "Speed", "km/h", value_size=32)
-        self.avg_tile = t.StatTile(row, "Avg power", "W", value_size=32)
+        self.cadence_tile = t.StatTile(row, "Cadence", "rpm", value_size=64)
+        self.hr_tile = t.StatTile(row, "Heart rate", "bpm", value_size=64, value_color=t.HR_COLOR)
+        self.speed_tile = t.StatTile(row, "Speed", "km/h", value_size=64)
+        self.avg_tile = t.StatTile(row, "Avg power", "W", value_size=64)
         for i, tile in enumerate((self.cadence_tile, self.hr_tile, self.speed_tile, self.avg_tile)):
             tile.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0 if i == 3 else 8))
 
@@ -104,11 +108,15 @@ class DashboardView(ctk.CTkFrame):
         chart_card = t.card(self)
         chart_card.grid(row=3, column=0, sticky="nsew", padx=24, pady=6)
 
-        self.fig, self.ax = plt.subplots(figsize=(8, 2.4), dpi=100, layout="constrained")
+        self.fig, self.ax = plt.subplots(figsize=(8, 1.5), dpi=100, layout="constrained")
         self.canvas = FigureCanvasTkAgg(self.fig, master=chart_card)
         widget = self.canvas.get_tk_widget()
         widget.configure(bg=t.SURFACE, highlightthickness=0)
-        widget.pack(fill="both", expand=True, padx=14, pady=12)
+        widget.pack(fill="both", expand=True, padx=14, pady=10)
+        # On first map matplotlib applies the screen DPI ratio *after* sizing the
+        # figure to the widget, leaving the figure larger than the widget and its
+        # x-axis labels clipped. Re-fit once that has happened.
+        widget.bind("<Map>", lambda _e: self.after_idle(self._fit_chart), add="+")
         self._cursor = None
         self._done_span = None
         self._trace_line = None
@@ -140,6 +148,11 @@ class DashboardView(ctk.CTkFrame):
                  width=44, height=40, font=t.font(20, "bold")).pack(side="left", padx=(0, 6), pady=5)
 
     # --- Chart ----------------------------------------------------------------------
+    def _fit_chart(self):
+        widget = self.canvas.get_tk_widget()
+        if widget.winfo_exists() and widget.winfo_width() > 1:
+            self.canvas.resize(SimpleNamespace(width=widget.winfo_width(), height=widget.winfo_height()))
+
     def plot_workout_profile(self):
         ax = self.ax
         ax.clear()

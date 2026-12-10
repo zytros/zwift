@@ -114,13 +114,17 @@ class StatTile(ctk.CTkFrame):
                  value_color: str = TEXT, **kw):
         super().__init__(master, fg_color=SURFACE, corner_radius=18, border_width=1, border_color=BORDER, **kw)
         eyebrow(self, caption).pack(anchor="w", padx=18, pady=(14, 0))
-        row = ctk.CTkFrame(self, fg_color="transparent")
+        # The body takes the leftover height and centres the value in it, so
+        # tiles stretched to match a taller neighbour still look balanced.
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.pack(expand=True, fill="x")
+        row = ctk.CTkFrame(body, fg_color="transparent")
         row.pack(anchor="w", padx=18)
         self.value = ctk.CTkLabel(row, text="--", font=font(value_size, "bold"), text_color=value_color)
         self.value.pack(side="left")
         self.unit = ctk.CTkLabel(row, text=unit, font=font(max(12, value_size // 3), "bold"), text_color=TEXT_MUTED)
         self.unit.pack(side="left", padx=(6, 0), pady=(value_size // 3, 0))
-        self.sub = ctk.CTkLabel(self, text="", font=font(12), text_color=TEXT_MUTED)
+        self.sub = ctk.CTkLabel(body, text="", font=font(12), text_color=TEXT_MUTED)
         self.sub.pack(anchor="w", padx=18, pady=(0, 12))
 
     def set(self, value, sub: Optional[str] = None, color: Optional[str] = None):
