@@ -59,9 +59,9 @@ class DashboardView(ctk.CTkFrame):
         clock = ctk.CTkFrame(right, fg_color="transparent")
         clock.pack(side="left")
         t.eyebrow(clock, "Elapsed").pack(anchor="e")
-        self.time_lbl = ctk.CTkLabel(clock, text="00:00", font=t.font(26, "bold"), text_color=t.TEXT)
+        self.time_lbl = ctk.CTkLabel(clock, text="00:00", font=t.font(36, "bold"), text_color=t.TEXT)
         self.time_lbl.pack(anchor="e")
-        self.total_lbl = ctk.CTkLabel(clock, text="", font=t.font(12), text_color=t.TEXT_MUTED)
+        self.total_lbl = ctk.CTkLabel(clock, text="", font=t.font(28, "bold"), text_color=t.TEXT_MUTED)
         self.total_lbl.pack(anchor="e")
 
     def _build_hero_row(self):
@@ -70,14 +70,14 @@ class DashboardView(ctk.CTkFrame):
         row.grid_rowconfigure(0, weight=1)
         row.grid_columnconfigure((0, 1, 2), weight=1, uniform="hero")
 
-        self.power_tile = t.StatTile(row, "Power", "W", value_size=96)
+        self.power_tile = t.StatTile(row, "Power", "W", value_size=96, sub_size=28)
         self.power_tile.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         # Interval card: name, countdown, progress, next segment
         interval = t.card(row)
         interval.grid(row=0, column=1, sticky="nsew", padx=8)
         t.eyebrow(interval, "Interval").pack(anchor="w", padx=18, pady=(14, 0))
-        self.seg_name_lbl = ctk.CTkLabel(interval, text="", font=t.font(16, "bold"), text_color=t.TEXT)
+        self.seg_name_lbl = ctk.CTkLabel(interval, text="", font=t.font(28, "bold"), text_color=t.TEXT)
         self.seg_name_lbl.pack(anchor="w", padx=18)
         self.seg_rem_lbl = ctk.CTkLabel(interval, text="--:--", font=t.font(72, "bold"), text_color=t.TEXT)
         self.seg_rem_lbl.pack(anchor="w", padx=18)
@@ -85,10 +85,10 @@ class DashboardView(ctk.CTkFrame):
                                                fg_color=t.SURFACE_2, progress_color=t.ACCENT)
         self.seg_progress.set(0)
         self.seg_progress.pack(fill="x", padx=18, pady=(4, 6))
-        self.next_lbl = ctk.CTkLabel(interval, text="", font=t.font(12), text_color=t.TEXT_MUTED)
+        self.next_lbl = ctk.CTkLabel(interval, text="", font=t.font(28, "bold"), text_color=t.TEXT_MUTED)
         self.next_lbl.pack(anchor="w", padx=18, pady=(0, 12))
 
-        self.target_tile = t.StatTile(row, "Target · ERG", "W", value_size=96, value_color=t.ACCENT)
+        self.target_tile = t.StatTile(row, "Target · ERG", "W", value_size=96, sub_size=28, value_color=t.ACCENT)
         self.target_tile.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
 
     def _build_secondary_row(self):
@@ -97,10 +97,10 @@ class DashboardView(ctk.CTkFrame):
         row.grid_rowconfigure(0, weight=1)
         row.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="sec")
 
-        self.cadence_tile = t.StatTile(row, "Cadence", "rpm", value_size=64)
-        self.hr_tile = t.StatTile(row, "Heart rate", "bpm", value_size=64, value_color=t.HR_COLOR)
-        self.speed_tile = t.StatTile(row, "Speed", "km/h", value_size=64)
-        self.avg_tile = t.StatTile(row, "Avg power", "W", value_size=64)
+        self.cadence_tile = t.StatTile(row, "Cadence", "rpm", value_size=64, sub_size=28)
+        self.hr_tile = t.StatTile(row, "Heart rate", "bpm", value_size=64, sub_size=28, value_color=t.HR_COLOR)
+        self.speed_tile = t.StatTile(row, "Speed", "km/h", value_size=64, sub_size=28)
+        self.avg_tile = t.StatTile(row, "Avg power", "W", value_size=64, sub_size=28)
         for i, tile in enumerate((self.cadence_tile, self.hr_tile, self.speed_tile, self.avg_tile)):
             tile.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0 if i == 3 else 8))
 
@@ -237,7 +237,7 @@ class DashboardView(ctk.CTkFrame):
     def update_telemetry(self, power: int, cadence: int, speed: float, hr: int):
         frac = power / self.engine.ftp if self.engine.ftp else 0
         zone, label, color = t.zone_for(frac)
-        self.power_tile.set(power, sub=f"{label}  ·  {round(frac * 100)}% FTP" if power else "Start pedalling",
+        self.power_tile.set(power, sub=f"Z{zone}  ·  {round(frac * 100)}% FTP" if power else "Start pedalling",
                             color=color if power else t.TEXT)
         self._update_cadence(cadence)
         self.hr_tile.set(hr or "--")
@@ -249,24 +249,24 @@ class DashboardView(ctk.CTkFrame):
         if not target:
             sub, color = "No target", t.TEXT
         elif status is None:
-            sub, color = f"Target {target} rpm", t.TEXT
+            sub, color = f"Target {target}", t.TEXT
         elif status == "on":
-            sub, color = f"Target {target} rpm  ·  on target", t.SUCCESS
+            sub, color = f"Target {target}  ✓", t.SUCCESS
         else:
-            hint = "pedal faster" if status == "low" else "ease off"
-            sub, color = f"Target {target} rpm  ·  {hint}", t.WARNING
+            arrow = "↑" if status == "low" else "↓"  # which way to change cadence
+            sub, color = f"Target {target}  {arrow}", t.WARNING
         self.cadence_tile.set(cadence or "--", sub=sub, color=color)
 
     def on_target_power_changed(self, target_watts: int):
         frac = target_watts / self.engine.ftp if self.engine.ftp else 0
-        _, label, color = t.zone_for(frac)
-        self.target_tile.set(target_watts, sub=f"{label}  ·  {round(frac * 100)}% FTP", color=color)
+        zone, _, color = t.zone_for(frac)
+        self.target_tile.set(target_watts, sub=f"Z{zone}  ·  {round(frac * 100)}% FTP", color=color)
 
     def refresh(self):
         """Redraw everything derived from engine state (time, interval, chart)."""
         e = self.engine
         self.time_lbl.configure(text=t.fmt_time(e.current_time))
-        self.total_lbl.configure(text=f"of {t.fmt_time(e.total_duration)}  ·  "
+        self.total_lbl.configure(text=f"/ {t.fmt_time(e.total_duration)}  ·  "
                                       f"{t.fmt_time(e.total_duration - e.current_time)} left")
 
         seg, seg_elapsed, seg_rem = e.get_current_segment_and_time()
@@ -279,9 +279,9 @@ class DashboardView(ctk.CTkFrame):
             idx = segs.index(seg)
             if idx + 1 < len(segs):
                 nxt = segs[idx + 1]
-                cad = f"  ·  {nxt.cadence} rpm" if nxt.cadence else ""
-                self.next_lbl.configure(text=f"Next: {nxt.name}  ·  {round(nxt.power_low * e.ftp)} W "
-                                             f"for {t.fmt_time(nxt.duration)}{cad}")
+                # Kept short so it fits the tile at 28 pt; cadence shows once the block starts.
+                m, sec = divmod(nxt.duration, 60)
+                self.next_lbl.configure(text=f"Next  {round(nxt.power_low * e.ftp)} W  ·  {m}:{sec:02d}")
             else:
                 self.next_lbl.configure(text="Last interval")
         else:

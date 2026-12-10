@@ -23,7 +23,7 @@ class ZwiftTrainerApp(ctk.CTk):
         super().__init__()
         t.configure_rendering()
         self.title("Van Rysel D500 Trainer - Standalone App")
-        self.geometry("1200x820")
+        self.geometry("1280x900")
         self.minsize(1000, 720)
         self.configure(fg_color=t.BG)
 
