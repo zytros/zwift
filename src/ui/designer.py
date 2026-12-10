@@ -195,7 +195,8 @@ class DesignerView(ctk.CTkFrame):
 
     def _update_row(self, r: dict, seg: WorkoutSegment):
         r["name"].configure(text=seg.name or "Untitled")
-        r["sub"].configure(text=f"{t.fmt_time(seg.duration)}  ·  {_power_text(seg, self.ftp)}")
+        cad = f"  ·  {seg.cadence} rpm" if seg.cadence else ""
+        r["sub"].configure(text=f"{t.fmt_time(seg.duration)}  ·  {_power_text(seg, self.ftp)}{cad}")
         r["swatch"].configure(fg_color=t.zone_for(d.segment_intensity(seg))[2])
 
     def _highlight_rows(self):
@@ -307,7 +308,7 @@ class DesignerView(ctk.CTkFrame):
         box.grid(row=0, column=0, columnspan=2, sticky="ew", pady=4)
         box, self.dur_hint = _field(form, "Duration", make("dur", self.v_dur), "m:ss or minutes")
         box.grid(row=1, column=0, sticky="ew", pady=4, padx=(0, 6))
-        box, _ = _field(form, "Cadence (rpm)", make("cad", self.v_cad), "optional")
+        box, _ = _field(form, "Target cadence (rpm)", make("cad", self.v_cad), "optional · shown while riding")
         box.grid(row=1, column=1, sticky="ew", pady=4, padx=(6, 0))
         box, self.lo_hint = _field(form, "Start power (% FTP)" if ramp else "Power (% FTP)", make("lo", self.v_lo))
         box.grid(row=2, column=0, sticky="ew", pady=4, padx=(0, 6))

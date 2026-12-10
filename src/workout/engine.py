@@ -1,6 +1,20 @@
 from typing import Optional, Callable
 from src.workout.model import Workout, WorkoutSegment
 
+# How far live cadence may drift from the target (rpm) and still count as on target.
+CADENCE_TOLERANCE = 5
+
+
+def cadence_status(actual: int, target: Optional[int], tolerance: int = CADENCE_TOLERANCE) -> Optional[str]:
+    """'on' / 'low' / 'high' versus a target cadence, or None when there's nothing to compare."""
+    if not target or not actual:
+        return None
+    if actual < target - tolerance:
+        return "low"
+    if actual > target + tolerance:
+        return "high"
+    return "on"
+
 class WorkoutEngine:
     def __init__(self, workout: Workout, ftp: int = 200):
         self.workout = workout
@@ -27,6 +41,10 @@ class WorkoutEngine:
                 return seg, seg_elapsed, seg_remaining
             elapsed += seg.duration
         return None, 0, 0
+
+    def get_target_cadence(self) -> Optional[int]:
+        seg, _, _ = self.get_current_segment_and_time()
+        return seg.cadence if seg else None
 
     def get_target_power(self) -> int:
         seg, seg_elapsed, _ = self.get_current_segment_and_time()

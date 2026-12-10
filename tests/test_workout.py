@@ -49,3 +49,24 @@ def test_segment_without_power_high_is_steady():
     from src.workout.model import WorkoutSegment
     seg = WorkoutSegment("Steady", 300, 0.8)
     assert seg.power_high == 0.8
+
+
+def test_target_cadence_follows_current_segment():
+    w = Workout("Cadence", segments=[
+        WorkoutSegment("Spin-up", 60, 0.6, cadence=100),
+        WorkoutSegment("Free", 60, 0.6),
+    ])
+    engine = WorkoutEngine(w, ftp=200)
+    assert engine.get_target_cadence() == 100
+    engine.current_time = 60
+    assert engine.get_target_cadence() is None
+
+
+def test_cadence_status():
+    from src.workout.engine import cadence_status
+    assert cadence_status(90, 90) == "on"
+    assert cadence_status(95, 90) == "on"
+    assert cadence_status(84, 90) == "low"
+    assert cadence_status(96, 90) == "high"
+    assert cadence_status(90, None) is None
+    assert cadence_status(0, 90) is None  # not pedalling

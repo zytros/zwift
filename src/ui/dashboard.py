@@ -5,7 +5,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
-from src.workout.engine import WorkoutEngine
+from src.workout.engine import WorkoutEngine, cadence_status
 from src.ble.trainer import D500Trainer
 from src.ble import loop as ble_loop
 from src.ui import theme as t
@@ -239,9 +239,23 @@ class DashboardView(ctk.CTkFrame):
         zone, label, color = t.zone_for(frac)
         self.power_tile.set(power, sub=f"{label}  ·  {round(frac * 100)}% FTP" if power else "Start pedalling",
                             color=color if power else t.TEXT)
-        self.cadence_tile.set(cadence or "--")
+        self._update_cadence(cadence)
         self.hr_tile.set(hr or "--")
         self.speed_tile.set(f"{speed:.1f}" if speed else "--")
+
+    def _update_cadence(self, cadence: int):
+        target = self.engine.get_target_cadence()
+        status = cadence_status(cadence, target)
+        if not target:
+            sub, color = "No target", t.TEXT
+        elif status is None:
+            sub, color = f"Target {target} rpm", t.TEXT
+        elif status == "on":
+            sub, color = f"Target {target} rpm  ·  on target", t.SUCCESS
+        else:
+            hint = "pedal faster" if status == "low" else "ease off"
+            sub, color = f"Target {target} rpm  ·  {hint}", t.WARNING
+        self.cadence_tile.set(cadence or "--", sub=sub, color=color)
 
     def on_target_power_changed(self, target_watts: int):
         frac = target_watts / self.engine.ftp if self.engine.ftp else 0
@@ -265,8 +279,9 @@ class DashboardView(ctk.CTkFrame):
             idx = segs.index(seg)
             if idx + 1 < len(segs):
                 nxt = segs[idx + 1]
+                cad = f"  ·  {nxt.cadence} rpm" if nxt.cadence else ""
                 self.next_lbl.configure(text=f"Next: {nxt.name}  ·  {round(nxt.power_low * e.ftp)} W "
-                                             f"for {t.fmt_time(nxt.duration)}")
+                                             f"for {t.fmt_time(nxt.duration)}{cad}")
             else:
                 self.next_lbl.configure(text="Last interval")
         else:
