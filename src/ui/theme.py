@@ -34,6 +34,13 @@ ZONES = [
 ]
 
 
+def mix(color: str, other: str, amount: float) -> str:
+    """Blend two #rrggbb colours; amount=0 gives color, 1 gives other."""
+    a = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(other[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b))
+
+
 def zone_for(fraction: float) -> tuple[int, str, str]:
     """Return (zone number, label, colour) for a power expressed as fraction of FTP."""
     for i, (upper, label, color) in enumerate(ZONES, start=1):

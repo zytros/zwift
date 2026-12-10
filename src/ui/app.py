@@ -1,6 +1,7 @@
 import customtkinter as ctk
+import copy
 from tkinter import filedialog
-from typing import List
+from typing import List, Optional
 from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
@@ -10,39 +11,11 @@ from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
 from src.ui import theme as t
+from src.ui.profile import ProfileStrip
+from src.ui.designer import DesignerView
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
-
-
-class ProfileStrip(ctk.CTkCanvas):
-    """Compact zone-coloured bar chart of a workout, drawn on a plain Tk canvas."""
-
-    def __init__(self, master, workout: Workout, height: int = 90):
-        super().__init__(master, height=height, bg=t.SURFACE, highlightthickness=0)
-        self.workout = workout
-        self.bind("<Configure>", lambda _e: self.redraw())
-
-    def redraw(self):
-        self.delete("all")
-        w, h = self.winfo_width(), self.winfo_height()
-        total = self.workout.total_duration
-        if total <= 0 or w <= 1:
-            return
-        peak = max(max(s.power_low, s.power_high) for s in self.workout.segments)
-        scale = (h - 4) / max(peak, 1.0)
-        x = 0.0
-        for seg in self.workout.segments:
-            seg_w = seg.duration / total * w
-            steps = max(1, int(seg_w // 6)) if seg.power_low != seg.power_high else 1
-            for i in range(steps):
-                frac = seg.power_low + (seg.power_high - seg.power_low) * ((i + 0.5) / steps)
-                x0 = x + i * seg_w / steps
-                x1 = x0 + seg_w / steps
-                self.create_rectangle(x0, h - frac * scale, x1 + 0.5, h, fill=t.zone_for(frac)[2], width=0)
-            x += seg_w
-        ftp_y = h - scale
-        self.create_line(0, ftp_y, w, ftp_y, fill=t.TEXT_DIM, dash=(4, 4))
 
 
 class ZwiftTrainerApp(ctk.CTk):
@@ -62,6 +35,7 @@ class ZwiftTrainerApp(ctk.CTk):
         self.engine: WorkoutEngine = WorkoutEngine(self.current_workout, ftp=self.ftp)
         
         self.current_view = None
+        self.designer_draft: Optional[Workout] = None
         self.show_home_view()
 
         # Start timer tick loop (every 1000ms)
@@ -108,13 +82,14 @@ class ZwiftTrainerApp(ctk.CTk):
         t.eyebrow(workout_card, "Selected workout").grid(row=0, column=0, sticky="w", padx=22, pady=(18, 0))
         ctk.CTkLabel(workout_card, text=w.name, font=t.font(22, "bold"), text_color=t.TEXT
                      ).grid(row=1, column=0, sticky="w", padx=22)
-        meta = f"{t.fmt_time(w.total_duration)}  ·  {len(w.segments)} intervals  ·  by {w.author}"
+        meta = f"{t.fmt_time(w.total_duration)}  ·  {len(w.segments)} blocks  ·  by {w.author}"
         ctk.CTkLabel(workout_card, text=meta, font=t.font(13), text_color=t.TEXT_MUTED
                      ).grid(row=2, column=0, sticky="w", padx=22)
 
         actions = ctk.CTkFrame(workout_card, fg_color="transparent")
         actions.grid(row=0, column=1, rowspan=3, sticky="e", padx=22, pady=(18, 0))
         t.button(actions, "Import .zwo", self.import_zwo, kind="ghost", width=130, height=46).pack(side="left", padx=(0, 10))
+        t.button(actions, "Design", self.show_designer, kind="ghost", width=110, height=46).pack(side="left", padx=(0, 10))
         t.button(actions, "Start workout", self.show_dashboard, kind="success", width=190, height=46,
                  font=t.font(16, "bold")).pack(side="left")
 
@@ -209,6 +184,24 @@ class ZwiftTrainerApp(ctk.CTk):
             print(f"Loaded workout: {self.current_workout.name}")
         except Exception as e:
             print(f"Error loading ZWO: {e}")
+        self.show_home_view()
+
+    def show_designer(self):
+        # Reopen an unfinished design if there is one, else edit a copy of the current workout.
+        workout = self.designer_draft or copy.deepcopy(self.current_workout)
+        self.clear_view()
+        self.current_view = DesignerView(self, workout, self.ftp, on_use=self.use_designed_workout,
+                                         on_back=self.leave_designer)
+        self.current_view.pack(fill="both", expand=True)
+
+    def leave_designer(self, draft: Workout):
+        self.designer_draft = draft
+        self.show_home_view()
+
+    def use_designed_workout(self, workout: Workout):
+        self.current_workout = workout
+        self.engine = WorkoutEngine(workout, ftp=self.ftp)
+        self.designer_draft = None
         self.show_home_view()
 
     def show_dashboard(self):

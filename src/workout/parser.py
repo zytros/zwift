@@ -57,17 +57,24 @@ class ZWOParser:
 
         workout_elem = ET.SubElement(root, "workout")
         for seg in workout.segments:
-            tag_name = seg.name.lower().replace(" ", "")
-            if tag_name not in ["warmup", "cooldown", "ramp", "intervals", "steadystate"]:
+            # ZWO element names are case-sensitive: Warmup, Cooldown, Ramp, SteadyState.
+            name = seg.name.lower()
+            is_ramp = seg.power_low != seg.power_high
+            if is_ramp and "warmup" in name:
+                tag_name = "Warmup"
+            elif is_ramp and "cooldown" in name:
+                tag_name = "Cooldown"
+            elif is_ramp:
+                tag_name = "Ramp"
+            else:
                 tag_name = "SteadyState"
-            
-            attribs = {
-                "Duration": str(seg.duration),
-                "Power": str(seg.power_low),
-            }
-            if seg.power_low != seg.power_high:
-                attribs["PowerLow"] = str(seg.power_low)
-                attribs["PowerHigh"] = str(seg.power_high)
+
+            attribs = {"Duration": str(seg.duration)}
+            if is_ramp:
+                attribs["PowerLow"] = str(round(seg.power_low, 3))
+                attribs["PowerHigh"] = str(round(seg.power_high, 3))
+            else:
+                attribs["Power"] = str(round(seg.power_low, 3))
             if seg.cadence:
                 attribs["Cadence"] = str(seg.cadence)
             if seg.description:
