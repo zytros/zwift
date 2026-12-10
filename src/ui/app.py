@@ -6,6 +6,7 @@ from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
 from src.ble.trainer import D500Trainer
 from src.ble.click import ZwiftClick
+from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
 
@@ -30,6 +31,7 @@ class ZwiftTrainerApp(ctk.CTk):
 
         # Start timer tick loop (every 1000ms)
         self.after(1000, self.app_tick)
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def get_default_workout(self) -> Workout:
         return Workout(
@@ -163,3 +165,10 @@ class ZwiftTrainerApp(ctk.CTk):
         if isinstance(self.current_view, DashboardView):
             self.current_view.tick()
         self.after(1000, self.app_tick)
+
+    def on_close(self):
+        async def disconnect_all():
+            await self.trainer.disconnect()
+            await self.click.disconnect()
+        ble_loop.shutdown(cleanup=disconnect_all())
+        self.destroy()

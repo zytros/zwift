@@ -1,9 +1,9 @@
-import asyncio
 import customtkinter as ctk
 from typing import Callable, Optional
 from src.ble.scanner import BLEScanner
 from src.ble.trainer import D500Trainer
 from src.ble.click import ZwiftClick
+from src.ble.loop import run_in_ui
 
 class ConnectionView(ctk.CTkFrame):
     def __init__(self, master, trainer: D500Trainer, click: ZwiftClick, on_back_callback: Callable[[], None]):
@@ -72,22 +72,15 @@ class ConnectionView(ctk.CTkFrame):
         self.status_lbl.configure(text="Scanning for BLE devices (5 seconds)...")
         self.scan_btn.configure(state="disabled")
         
-        # Run async scan in event loop or thread
-        import threading
-        def run_async_scan():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                devices = loop.run_until_complete(BLEScanner.scan(timeout=3.0))
-                self.after(0, lambda: self.display_devices(devices))
-            except Exception as e:
-                err_msg = str(e)
-                self.after(0, lambda msg=err_msg: self.status_lbl.configure(text=f"Scan error: {msg}"))
-            finally:
-                self.after(0, lambda: self.scan_btn.configure(state="normal"))
-                loop.close()
+        def on_error(e):
+            self.status_lbl.configure(text=f"Scan error: {e}")
+            self.scan_btn.configure(state="normal")
 
-        threading.Thread(target=run_async_scan, daemon=True).start()
+        def on_done(devices):
+            self.scan_btn.configure(state="normal")
+            self.display_devices(devices)
+
+        run_in_ui(self, BLEScanner.scan(timeout=3.0), on_done, on_error)
 
     def display_devices(self, devices):
         # Clear existing widgets in device list
@@ -131,39 +124,23 @@ class ConnectionView(ctk.CTkFrame):
 
     def connect_trainer(self, address: str):
         self.status_lbl.configure(text=f"Connecting to Trainer ({address})...")
-        def run_connect():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                self.trainer.address = address
-                self.trainer.simulation_mode = False
-                success = loop.run_until_complete(self.trainer.connect())
-                msg = "Trainer Connected Successfully!" if success else "Failed to connect to Trainer."
-                self.after(0, lambda: self.status_lbl.configure(text=msg))
-            except Exception as e:
-                self.after(0, lambda: self.status_lbl.configure(text=f"Trainer connection error: {str(e)}"))
-            finally:
-                loop.close()
-        import threading
-        threading.Thread(target=run_connect, daemon=True).start()
+        self.trainer.address = address
+        self.trainer.simulation_mode = False
+        run_in_ui(
+            self, self.trainer.connect(),
+            lambda ok: self.status_lbl.configure(text="Trainer Connected Successfully!" if ok else "Failed to connect to Trainer."),
+            lambda e: self.status_lbl.configure(text=f"Trainer connection error: {e}"),
+        )
 
     def connect_click(self, address: str):
         self.status_lbl.configure(text=f"Connecting to Zwift Click ({address})...")
-        def run_connect():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                self.click.address = address
-                self.click.simulation_mode = False
-                success = loop.run_until_complete(self.click.connect())
-                msg = "Zwift Click Connected Successfully!" if success else "Failed to connect to Zwift Click."
-                self.after(0, lambda: self.status_lbl.configure(text=msg))
-            except Exception as e:
-                self.after(0, lambda: self.status_lbl.configure(text=f"Click connection error: {str(e)}"))
-            finally:
-                loop.close()
-        import threading
-        threading.Thread(target=run_connect, daemon=True).start()
+        self.click.address = address
+        self.click.simulation_mode = False
+        run_in_ui(
+            self, self.click.connect(),
+            lambda ok: self.status_lbl.configure(text="Zwift Click Connected Successfully!" if ok else "Failed to connect to Zwift Click."),
+            lambda e: self.status_lbl.configure(text=f"Click connection error: {e}"),
+        )
 
     def connect_generic(self, address: str):
         self.status_lbl.configure(text=f"Connected to {address}")

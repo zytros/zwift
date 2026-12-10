@@ -1,5 +1,4 @@
 import customtkinter as ctk
-import asyncio
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -7,6 +6,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from typing import Optional
 from src.workout.engine import WorkoutEngine
 from src.ble.trainer import D500Trainer
+from src.ble import loop as ble_loop
 
 class DashboardView(ctk.CTkFrame):
     def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback):
@@ -87,8 +87,8 @@ class DashboardView(ctk.CTkFrame):
         self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=15, pady=15)
         self.plot_workout_profile()
 
-        # Wire up trainer telemetry
-        self.trainer.on_telemetry = self.update_telemetry
+        # Telemetry is read from the trainer in tick() on the Tk thread; BLE
+        # notifications arrive on the BLE thread and must not touch widgets.
         self.engine.on_target_power_change = self.on_target_power_changed
 
     def update_chart_theme(self):
@@ -150,13 +150,10 @@ class DashboardView(ctk.CTkFrame):
         if self.engine.is_running and not self.engine.is_paused:
             target = self.engine.tick()
             if target is not None:
-                try:
-                    loop = asyncio.get_running_loop()
-                    loop.create_task(self.trainer.set_target_power(target))
-                except RuntimeError:
-                    asyncio.run(self.trainer.set_target_power(target))
-        
+                ble_loop.submit(self.trainer.set_target_power(target))
+
         self.trainer.update_simulation(self.engine.is_running, self.engine.is_paused)
+        self.update_telemetry(self.trainer.power, self.trainer.cadence, self.trainer.speed, self.trainer.heart_rate)
 
         if self.engine.is_running:
             _, seg_elapsed, seg_rem = self.engine.get_current_segment_and_time()

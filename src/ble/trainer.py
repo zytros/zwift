@@ -22,6 +22,7 @@ class D500Trainer:
         self.speed = 0.0
         self.heart_rate = 120
         self.target_power = 150
+        self.has_control = False
 
         self.on_telemetry: Optional[Callable[[int, int, float, int], None]] = None
 
@@ -31,10 +32,16 @@ class D500Trainer:
             return True
 
         try:
-            self.client = BleakClient(self.address)
+            self.client = BleakClient(self.address, disconnected_callback=self._on_disconnected)
             await self.client.connect()
             self.is_connected = self.client.is_connected
             if self.is_connected:
+                # Clear simulated defaults: real values come from notifications.
+                self.power = 0
+                self.cadence = 0
+                self.speed = 0.0
+                self.heart_rate = 0
+                self.has_control = False
                 await self._setup_notifications()
             return self.is_connected
         except Exception as e:
@@ -42,27 +49,93 @@ class D500Trainer:
             self.is_connected = False
             return False
 
+    def _on_disconnected(self, client):
+        print("Trainer disconnected.")
+        self.is_connected = False
+        self.has_control = False
+
     async def disconnect(self):
         if self.client and self.client.is_connected:
             await self.client.disconnect()
         self.is_connected = False
+        self.has_control = False
 
     async def _setup_notifications(self):
         if not self.client:
             return
-        try:
-            await self.client.start_notify(CYCLING_POWER_MEASUREMENT_UUID, self._handle_power_notification)
-        except Exception as e:
-            print(f"Could not subscribe to Power Measurement: {e}")
+        subscriptions = [
+            (INDOOR_BIKE_DATA_UUID, self._handle_bike_data_notification, "Indoor Bike Data"),
+            (CYCLING_POWER_MEASUREMENT_UUID, self._handle_power_notification, "Power Measurement"),
+            # FTMS requires indications on the control point before it accepts commands.
+            (FITNESS_MACHINE_CONTROL_POINT_UUID, self._handle_control_point_response, "Control Point"),
+        ]
+        for uuid, handler, label in subscriptions:
+            try:
+                await self.client.start_notify(uuid, handler)
+            except Exception as e:
+                print(f"Could not subscribe to {label}: {e}")
 
-    def _handle_power_notification(self, sender, data: bytearray):
-        if len(data) >= 4:
-            flags = struct.unpack("<H", data[0:2])[0]
-            power = struct.unpack("<h", data[2:4])[0]
-            self.power = max(0, power)
-
+    def _emit_telemetry(self):
         if self.on_telemetry:
             self.on_telemetry(self.power, self.cadence, self.speed, self.heart_rate)
+
+    def _handle_power_notification(self, sender, data: bytearray):
+        # Cycling Power Measurement: flags (uint16), instantaneous power (sint16), ...
+        if len(data) >= 4:
+            power = struct.unpack_from("<h", data, 2)[0]
+            self.power = max(0, power)
+        self._emit_telemetry()
+
+    def _handle_bike_data_notification(self, sender, data: bytearray):
+        """Parse FTMS Indoor Bike Data (0x2AD2): flags then optional fields in order."""
+        if len(data) < 2:
+            return
+        flags = struct.unpack_from("<H", data, 0)[0]
+        offset = 2
+        try:
+            # Bit 0 ("More Data") is inverted: 0 means Instantaneous Speed is present.
+            if not flags & 0x0001:
+                self.speed = struct.unpack_from("<H", data, offset)[0] / 100.0
+                offset += 2
+            if flags & 0x0002:  # Average Speed
+                offset += 2
+            if flags & 0x0004:  # Instantaneous Cadence, 0.5 rpm resolution
+                self.cadence = struct.unpack_from("<H", data, offset)[0] // 2
+                offset += 2
+            if flags & 0x0008:  # Average Cadence
+                offset += 2
+            if flags & 0x0010:  # Total Distance (uint24)
+                offset += 3
+            if flags & 0x0020:  # Resistance Level
+                offset += 2
+            if flags & 0x0040:  # Instantaneous Power
+                self.power = max(0, struct.unpack_from("<h", data, offset)[0])
+                offset += 2
+            if flags & 0x0080:  # Average Power
+                offset += 2
+            if flags & 0x0100:  # Expended Energy: total, per hour, per minute
+                offset += 5
+            if flags & 0x0200:  # Heart Rate
+                self.heart_rate = data[offset]
+                offset += 1
+        except (struct.error, IndexError):
+            pass  # Truncated packet: keep whatever was parsed.
+        self._emit_telemetry()
+
+    def _handle_control_point_response(self, sender, data: bytearray):
+        # Response format: 0x80, request opcode, result code (0x01 = success)
+        if len(data) >= 3 and data[0] == 0x80:
+            opcode, result = data[1], data[2]
+            if result != 0x01:
+                print(f"Trainer rejected control command 0x{opcode:02x} (result 0x{result:02x})")
+            elif opcode == 0x00:
+                self.has_control = True
+
+    async def _request_control(self):
+        # Opcode 0x00 Request Control, then 0x07 Start or Resume.
+        await self.client.write_gatt_char(FITNESS_MACHINE_CONTROL_POINT_UUID, bytes([0x00]), response=True)
+        await self.client.write_gatt_char(FITNESS_MACHINE_CONTROL_POINT_UUID, bytes([0x07]), response=True)
+        self.has_control = True
 
     async def set_target_power(self, watts: int):
         self.target_power = watts
@@ -74,6 +147,9 @@ class D500Trainer:
             return
 
         try:
+            if not self.has_control:
+                await self._request_control()
+            # Opcode 0x05 Set Target Power, sint16 watts.
             command = struct.pack("<Bh", 0x05, int(watts))
             await self.client.write_gatt_char(FITNESS_MACHINE_CONTROL_POINT_UUID, command, response=True)
         except Exception as e:
