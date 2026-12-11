@@ -8,6 +8,7 @@ from matplotlib.ticker import FuncFormatter
 from typing import Callable
 from src.workout.engine import WorkoutEngine, cadence_status
 from src.workout.recorder import RideRecording
+from src.workout.physics import DEFAULT_RIDER_KG, flat_road_speed
 from src.ble.trainer import D500Trainer
 from src.ble import loop as ble_loop
 from src.ui import theme as t
@@ -15,12 +16,13 @@ from src.ui import theme as t
 
 class DashboardView(ctk.CTkFrame):
     def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback,
-                 on_finish: Callable[[RideRecording], None]):
+                 on_finish: Callable[[RideRecording], None], rider_kg: float = DEFAULT_RIDER_KG):
         super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.engine = engine
         self.trainer = trainer
         self.on_back_callback = on_back_callback
         self.on_finish = on_finish
+        self.rider_kg = rider_kg
         self.recording = RideRecording(engine.workout.name, engine.ftp, simulated=trainer.simulation_mode)
         self._ended = False
         self.power_trace: list[tuple[int, int]] = []  # (workout second, watts)
@@ -331,14 +333,17 @@ class DashboardView(ctk.CTkFrame):
             self.after(1500, self.end_ride)
 
         self.trainer.update_simulation(self.engine.is_running, self.engine.is_paused)
-        self.update_telemetry(self.trainer.power, self.trainer.cadence, self.trainer.speed, self.trainer.heart_rate)
+        # Speed is virtual (flat road from power), not the trainer's wheel speed, which
+        # in ERG mode follows gear and cadence rather than effort.
+        speed = flat_road_speed(self.trainer.power, self.rider_kg)
+        self.update_telemetry(self.trainer.power, self.trainer.cadence, speed, self.trainer.heart_rate)
 
         if self.engine.is_running and not self.engine.is_paused:
             self.power_trace.append((self.engine.current_time, self.trainer.power))
             # The engine has already advanced; the second just ridden is current_time - 1.
             idx = self.engine.current_segment_index(at=self.engine.current_time - 1)
             self.recording.add_sample(self.trainer.power, self.trainer.cadence, self.trainer.heart_rate,
-                                      self.trainer.speed,
+                                      speed,
                                       block=idx if idx is not None else len(self.engine.workout.segments) - 1)
 
         recording_now = self.engine.is_running and not self.engine.is_paused and not self.finished

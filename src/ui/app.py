@@ -5,6 +5,7 @@ from typing import List, Optional
 from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
+from src.workout.physics import DEFAULT_RIDER_KG
 from src.ble.trainer import D500Trainer
 from src.ble.click import ZwiftClick
 from src.ble import loop as ble_loop
@@ -31,6 +32,7 @@ class ZwiftTrainerApp(ctk.CTk):
         self.configure(fg_color=t.BG)
 
         self.ftp = 200
+        self.rider_kg = DEFAULT_RIDER_KG
         self.trainer = D500Trainer("D500-Trainer", simulation_mode=True)
         self.click = ZwiftClick("Zwift-Click", simulation_mode=True)
         
@@ -106,7 +108,7 @@ class ZwiftTrainerApp(ctk.CTk):
         t.eyebrow(rider, "Rider").pack(anchor="w", padx=22, pady=(18, 0))
         ctk.CTkLabel(rider, text="Functional Threshold Power", font=t.font(16, "bold"), text_color=t.TEXT
                      ).pack(anchor="w", padx=22)
-        ctk.CTkLabel(rider, text="All workout targets are scaled to your FTP.", font=t.font(12),
+        ctk.CTkLabel(rider, text="Workout targets scale with FTP; weight sets your flat-road speed.", font=t.font(12),
                      text_color=t.TEXT_MUTED).pack(anchor="w", padx=22)
         ftp_row = ctk.CTkFrame(rider, fg_color="transparent")
         ftp_row.pack(anchor="w", padx=22, pady=16)
@@ -116,6 +118,14 @@ class ZwiftTrainerApp(ctk.CTk):
         self.ftp_entry.pack(side="left")
         self.ftp_entry.bind("<Return>", lambda _e: self.update_ftp())
         ctk.CTkLabel(ftp_row, text="W", font=t.font(16, "bold"), text_color=t.TEXT_MUTED).pack(side="left", padx=(8, 16))
+        self.weight_entry = ctk.CTkEntry(ftp_row, width=90, height=46, corner_radius=12, font=t.font(22, "bold"),
+                                         fg_color=t.SURFACE_2, border_color=t.BORDER, text_color=t.TEXT,
+                                         justify="center")
+        self.weight_entry.insert(0, f"{self.rider_kg:g}")
+        self.weight_entry.pack(side="left")
+        self.weight_entry.bind("<Return>", lambda _e: self.update_ftp())
+        ctk.CTkLabel(ftp_row, text="kg", font=t.font(16, "bold"), text_color=t.TEXT_MUTED
+                     ).pack(side="left", padx=(8, 16))
         t.button(ftp_row, "Save", self.update_ftp, kind="primary", width=90, height=46).pack(side="left")
         self.ftp_msg = ctk.CTkLabel(rider, text="", font=t.font(12), text_color=t.TEXT_MUTED)
         self.ftp_msg.pack(anchor="w", padx=22)
@@ -167,13 +177,20 @@ class ZwiftTrainerApp(ctk.CTk):
             val = int(self.ftp_entry.get())
         except ValueError:
             val = 0
-        if 50 <= val <= 500:
+        try:
+            kg = float(self.weight_entry.get().replace(",", "."))
+        except ValueError:
+            kg = 0.0
+        if not 50 <= val <= 500:
+            self.ftp_msg.configure(text="Enter an FTP between 50 and 500 W", text_color=t.DANGER)
+        elif not 30 <= kg <= 200:
+            self.ftp_msg.configure(text="Enter a weight between 30 and 200 kg", text_color=t.DANGER)
+        else:
             self.ftp = val
             self.engine.ftp = val
-            self.ftp_msg.configure(text=f"FTP saved: {val} W", text_color=t.SUCCESS)
+            self.rider_kg = kg
+            self.ftp_msg.configure(text=f"Saved: {val} W, {kg:g} kg", text_color=t.SUCCESS)
             self._refresh_zone_labels()
-        else:
-            self.ftp_msg.configure(text="Enter a value between 50 and 500 W", text_color=t.DANGER)
 
     def import_zwo(self):
         path = filedialog.askopenfilename(
@@ -211,7 +228,7 @@ class ZwiftTrainerApp(ctk.CTk):
     def show_dashboard(self):
         self.clear_view()
         self.current_view = DashboardView(self, self.engine, self.trainer, self.show_home_view,
-                                          on_finish=self.show_summary)
+                                          on_finish=self.show_summary, rider_kg=self.rider_kg)
         self.current_view.pack(fill="both", expand=True)
 
     def show_summary(self, recording: RideRecording):
