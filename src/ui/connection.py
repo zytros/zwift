@@ -2,9 +2,12 @@ import customtkinter as ctk
 from typing import Callable
 from src.ble.scanner import BLEScanner
 from src.ble.trainer import D500Trainer
-from src.ble.click import ZwiftClick
+from src.ble.click import B, ZwiftControllers
 from src.ble.loop import run_in_ui
 from src.ui import theme as t
+
+
+STATUS_POLL_MS = 1000
 
 
 def _signal_bars(rssi: int) -> str:
@@ -14,11 +17,13 @@ def _signal_bars(rssi: int) -> str:
 
 
 class ConnectionView(ctk.CTkFrame):
-    def __init__(self, master, trainer: D500Trainer, click: ZwiftClick, on_back_callback: Callable[[], None]):
+    def __init__(self, master, trainer: D500Trainer, click: ZwiftControllers, on_back_callback: Callable[[], None]):
         super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.trainer = trainer
         self.click = click
         self.on_back_callback = on_back_callback
+        self._connect_buttons: dict = {}  # address -> Connect button of that device's row
+        self._connecting: set = set()     # addresses with a connection attempt in progress
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
@@ -73,6 +78,19 @@ class ConnectionView(ctk.CTkFrame):
         self.status_lbl.grid(row=2, column=0, sticky="w", padx=20, pady=(0, 14))
 
         self.refresh_device_status()
+        self._poll_status()
+
+    def handle_button(self, button: str):
+        """A Zwift Click press: B goes back."""
+        if button == B:
+            self.on_back_callback()
+
+    def _poll_status(self):
+        # Devices can drop out on the BLE thread at any time; keep the screen in step.
+        if not self.winfo_exists():
+            return
+        self.refresh_device_status()
+        self.after(STATUS_POLL_MS, self._poll_status)
 
     # --- Status cards -------------------------------------------------------------
     def _device_status_card(self, master, caption: str, col: int) -> dict:
@@ -90,7 +108,7 @@ class ConnectionView(ctk.CTkFrame):
             card["name"].configure(text=f"{label} (simulated)")
             card["pill"].set("Simulation", t.ACCENT)
         elif device.is_connected:
-            card["name"].configure(text=device.address)
+            card["name"].configure(text=getattr(device, "summary", None) or device.address)
             card["pill"].set("Connected", t.SUCCESS)
         else:
             card["name"].configure(text="Not paired")
@@ -99,6 +117,26 @@ class ConnectionView(ctk.CTkFrame):
     def refresh_device_status(self):
         self._set_status_card(self.trainer_card, self.trainer, "Trainer")
         self._set_status_card(self.click_card, self.click, "Controller")
+        self._refresh_connect_buttons()
+
+    def _is_connected(self, address: str) -> bool:
+        if self.trainer.address == address and not self.trainer.simulation_mode and self.trainer.is_connected:
+            return True
+        device = self.click.devices.get(address)
+        return device is not None and not self.click.simulation_mode and device.is_connected
+
+    def _refresh_connect_buttons(self):
+        for address, btn in list(self._connect_buttons.items()):
+            if not btn.winfo_exists():
+                del self._connect_buttons[address]
+            elif self._is_connected(address):
+                btn.configure(text="Connected", state="disabled", fg_color=t.SUCCESS,
+                              text_color_disabled=t.ON_SUCCESS)
+            elif address in self._connecting:
+                btn.configure(text="Connecting…", state="disabled", fg_color=t.ACCENT,
+                              text_color_disabled=t.ON_ACCENT)
+            else:
+                btn.configure(text="Connect", state="normal", fg_color=t.ACCENT)
 
     def toggle_simulation(self):
         is_sim = self.sim_switch.get() == 1
@@ -110,6 +148,7 @@ class ConnectionView(ctk.CTkFrame):
 
     # --- Scanning -----------------------------------------------------------------
     def _empty_state(self, text: str):
+        self._connect_buttons.clear()
         for widget in self.device_list_frame.winfo_children():
             widget.destroy()
         ctk.CTkLabel(self.device_list_frame, text=text, font=t.font(13), text_color=t.TEXT_MUTED).pack(pady=40)
@@ -141,6 +180,7 @@ class ConnectionView(ctk.CTkFrame):
 
         for widget in self.device_list_frame.winfo_children():
             widget.destroy()
+        self._connect_buttons.clear()
         self.status_lbl.configure(text=f"Found {len(devices)} devices.")
 
         # Trainers and controllers first, then by signal strength.
@@ -162,12 +202,13 @@ class ConnectionView(ctk.CTkFrame):
         sub = f"{kind}  ·  {d['address']}" if kind else d["address"]
         ctk.CTkLabel(info, text=sub, font=t.font(11), text_color=t.TEXT_DIM).pack(anchor="w")
 
-        if d["is_trainer"]:
-            t.button(row, "Connect", lambda a=d["address"]: self.connect_trainer(a), kind="primary",
-                     width=100, height=32, font=t.font(13, "bold")).pack(side="right", padx=12)
-        elif d["is_click"]:
-            t.button(row, "Connect", lambda a=d["address"]: self.connect_click(a), kind="primary",
-                     width=100, height=32, font=t.font(13, "bold")).pack(side="right", padx=12)
+        if relevant:
+            connect = self.connect_trainer if d["is_trainer"] else self.connect_click
+            btn = t.button(row, "Connect", lambda a=d["address"]: connect(a), kind="primary",
+                           width=120, height=32, font=t.font(13, "bold"))
+            btn.pack(side="right", padx=12)
+            self._connect_buttons[d["address"]] = btn
+            self._refresh_connect_buttons()
 
         ctk.CTkLabel(row, text=f"{_signal_bars(d['rssi'])}  {d['rssi']} dBm", font=t.font(11),
                      text_color=t.TEXT_DIM).pack(side="right", padx=8)
@@ -178,12 +219,15 @@ class ConnectionView(ctk.CTkFrame):
         self.trainer.address = address
         self.trainer.simulation_mode = False
         self.sim_switch.deselect()
+        self._connecting.add(address)
 
         def done(ok):
+            self._connecting.discard(address)
             self.status_lbl.configure(text="Trainer connected." if ok else "Could not connect to the trainer.")
             self.refresh_device_status()
 
         def error(e):
+            self._connecting.discard(address)
             self.status_lbl.configure(text=f"Trainer connection error: {e}")
             self.refresh_device_status()
 
@@ -192,16 +236,21 @@ class ConnectionView(ctk.CTkFrame):
 
     def connect_click(self, address: str):
         self.status_lbl.configure(text=f"Connecting to controller ({address})…")
-        self.click.address = address
         self.click.simulation_mode = False
+        self._connecting.add(address)
 
         def done(ok):
-            self.status_lbl.configure(text="Controller connected." if ok else "Could not connect to the controller.")
+            self._connecting.discard(address)
+            # Each Click v2 puck is its own device: connect both, one after the other.
+            self.status_lbl.configure(
+                text=f"Controller connected ({len(self.click.connected)} in total)." if ok
+                else "Could not connect to the controller.")
             self.refresh_device_status()
 
         def error(e):
+            self._connecting.discard(address)
             self.status_lbl.configure(text=f"Controller connection error: {e}")
             self.refresh_device_status()
 
-        run_in_ui(self, self.click.connect(), done, error)
+        run_in_ui(self, self.click.connect(address), done, error)
         self.refresh_device_status()

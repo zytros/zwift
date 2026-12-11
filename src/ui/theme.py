@@ -17,6 +17,11 @@ ACCENT = "#00c2ff"      # primary action
 ACCENT_HOVER = "#00a3d6"
 SUCCESS = "#22c55e"
 SUCCESS_HOVER = "#16a34a"
+# Dark label colours for text on the accent and success buttons.
+ON_ACCENT = "#04121a"
+ON_SUCCESS = "#04150a"
+# Ring around the button the controller's arrows have selected.
+FOCUS_RING = "#ffffff"
 WARNING = "#f59e0b"
 WARNING_HOVER = "#d97706"
 DANGER = "#ef4444"
@@ -96,8 +101,8 @@ def card(master, **kw) -> ctk.CTkFrame:
 
 def button(master, text, command, kind: str = "primary", **kw) -> ctk.CTkButton:
     styles = {
-        "primary": dict(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#04121a"),
-        "success": dict(fg_color=SUCCESS, hover_color=SUCCESS_HOVER, text_color="#04150a"),
+        "primary": dict(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT),
+        "success": dict(fg_color=SUCCESS, hover_color=SUCCESS_HOVER, text_color=ON_SUCCESS),
         "warning": dict(fg_color=WARNING, hover_color=WARNING_HOVER, text_color="#1a1204"),
         "ghost": dict(fg_color="transparent", hover_color=SURFACE_2, text_color=TEXT,
                       border_width=1, border_color=BORDER),

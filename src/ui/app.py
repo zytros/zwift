@@ -7,12 +7,13 @@ from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
 from src.workout.physics import DEFAULT_RIDER_KG
 from src.ble.trainer import D500Trainer
-from src.ble.click import ZwiftClick
+from src.ble.click import A, DOWN, LEFT, RIGHT, UP, ZwiftControllers
 from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
 from src.ui import theme as t
 from src.ui.profile import ProfileStrip
+from src.ui.focus import FocusNavigator
 from src.ui.designer import DesignerView
 from src.ui.summary import SummaryView
 from src.workout.recorder import RideRecording, rides_dir
@@ -20,6 +21,8 @@ from src.strava.client import StravaClient
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
+
+CONTROLLER_POLL_MS = 50
 
 
 class ZwiftTrainerApp(ctk.CTk):
@@ -34,18 +37,21 @@ class ZwiftTrainerApp(ctk.CTk):
         self.ftp = 200
         self.rider_kg = DEFAULT_RIDER_KG
         self.trainer = D500Trainer("D500-Trainer", simulation_mode=True)
-        self.click = ZwiftClick("Zwift-Click", simulation_mode=True)
+        self.click = ZwiftControllers(simulation_mode=True)
         
         self.current_workout: Workout = self.get_default_workout()
         self.engine: WorkoutEngine = WorkoutEngine(self.current_workout, ftp=self.ftp)
         
         self.current_view = None
+        self.home_view = None
+        self.focus = FocusNavigator()
         self.designer_draft: Optional[Workout] = None
         self.strava = StravaClient()
         self.show_home_view()
 
         # Start timer tick loop (every 1000ms)
         self.after(1000, self.app_tick)
+        self.after(CONTROLLER_POLL_MS, self.poll_controller)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def get_default_workout(self) -> Workout:
@@ -67,7 +73,7 @@ class ZwiftTrainerApp(ctk.CTk):
     def show_home_view(self):
         self.clear_view()
         view = ctk.CTkFrame(self, fg_color=t.BG, corner_radius=0)
-        self.current_view = view
+        self.current_view = self.home_view = view
         view.pack(fill="both", expand=True)
         view.grid_columnconfigure((0, 1), weight=1, uniform="home")
         view.grid_rowconfigure(2, weight=1)
@@ -96,8 +102,9 @@ class ZwiftTrainerApp(ctk.CTk):
         actions.grid(row=0, column=1, rowspan=3, sticky="e", padx=22, pady=(18, 0))
         t.button(actions, "Import .zwo", self.import_zwo, kind="ghost", width=130, height=46).pack(side="left", padx=(0, 10))
         t.button(actions, "Design", self.show_designer, kind="ghost", width=110, height=46).pack(side="left", padx=(0, 10))
-        t.button(actions, "Start workout", self.show_dashboard, kind="success", width=190, height=46,
-                 font=t.font(16, "bold")).pack(side="left")
+        view.default_focus = t.button(actions, "Start workout", self.show_dashboard, kind="success",
+                                      width=190, height=46, font=t.font(16, "bold"))
+        view.default_focus.pack(side="left")
 
         self.profile_strip = ProfileStrip(workout_card, w, height=90)
         self.profile_strip.grid(row=3, column=0, columnspan=2, sticky="ew", padx=22, pady=(14, 20))
@@ -253,6 +260,21 @@ class ZwiftTrainerApp(ctk.CTk):
         if isinstance(self.current_view, DashboardView):
             self.current_view.tick()
         self.after(1000, self.app_tick)
+
+    def poll_controller(self):
+        # Presses are queued on the BLE thread; handle them here on the Tk thread.
+        # Arrows move the highlight between buttons and A presses it, on every
+        # screen. Other buttons are shortcuts a screen handles in handle_button().
+        for button in self.click.pop_presses():
+            if button in (LEFT, RIGHT, UP, DOWN):
+                self.focus.move(self.current_view, button)
+            elif button == A:
+                self.focus.activate(self.current_view)
+            else:
+                handler = getattr(self.current_view, "handle_button", None)
+                if handler:
+                    handler(button)
+        self.after(CONTROLLER_POLL_MS, self.poll_controller)
 
     def on_close(self):
         async def disconnect_all():
