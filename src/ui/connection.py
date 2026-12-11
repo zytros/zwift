@@ -90,7 +90,8 @@ class ConnectionView(ctk.CTkFrame):
             card["name"].configure(text=f"{label} (simulated)")
             card["pill"].set("Simulation", t.ACCENT)
         elif device.is_connected:
-            card["name"].configure(text=device.address)
+            battery = getattr(device, "battery", None)
+            card["name"].configure(text=device.address if battery is None else f"{device.address} · {battery}% battery")
             card["pill"].set("Connected", t.SUCCESS)
         else:
             card["name"].configure(text="Not paired")

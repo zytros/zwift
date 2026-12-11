@@ -20,6 +20,8 @@ from src.strava.client import StravaClient
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
+CONTROLLER_POLL_MS = 50
+
 
 class ZwiftTrainerApp(ctk.CTk):
     def __init__(self):
@@ -44,6 +46,7 @@ class ZwiftTrainerApp(ctk.CTk):
 
         # Start timer tick loop (every 1000ms)
         self.after(1000, self.app_tick)
+        self.after(CONTROLLER_POLL_MS, self.poll_controller)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def get_default_workout(self) -> Workout:
@@ -236,6 +239,13 @@ class ZwiftTrainerApp(ctk.CTk):
         if isinstance(self.current_view, DashboardView):
             self.current_view.tick()
         self.after(1000, self.app_tick)
+
+    def poll_controller(self):
+        # Presses are queued on the BLE thread; handle them here on the Tk thread.
+        for action in self.click.pop_presses():
+            if isinstance(self.current_view, DashboardView):
+                self.current_view.handle_controller(action)
+        self.after(CONTROLLER_POLL_MS, self.poll_controller)
 
     def on_close(self):
         async def disconnect_all():

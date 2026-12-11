@@ -9,6 +9,7 @@ from typing import Callable
 from src.workout.engine import WorkoutEngine, cadence_status
 from src.workout.recorder import RideRecording
 from src.ble.trainer import D500Trainer
+from src.ble.click import DOWN, UP
 from src.ble import loop as ble_loop
 from src.ui import theme as t
 
@@ -246,6 +247,13 @@ class DashboardView(ctk.CTkFrame):
             target = self.engine.get_target_power()
             self.on_target_power_changed(target)
             ble_loop.submit(self.trainer.set_target_power(target))
+
+    def handle_controller(self, action: str):
+        """A Zwift Click press: plus raises intensity 5%, minus lowers it."""
+        if action == UP:
+            self.adjust_intensity(0.05)
+        elif action == DOWN:
+            self.adjust_intensity(-0.05)
 
     # --- Updates --------------------------------------------------------------------
     def update_telemetry(self, power: int, cadence: int, speed: float, hr: int):

@@ -1,0 +1,93 @@
+import asyncio
+from src.ble.click import (ASYNC_UUID, DOWN, RIDE_ON, SYNC_RX_UUID, SYNC_TX_UUID, UP, ZwiftClick,
+                           parse_protobuf)
+
+
+def click_msg(plus: int, minus: int) -> bytes:
+    """Click keypad message: field 1 = plus, field 2 = minus (0 pressed, 1 released)."""
+    return bytes([0x37, 0x08, plus, 0x10, minus])
+
+
+def ride_msg(button_map: int) -> bytes:
+    body = bytearray([0x08])
+    while True:  # varint
+        b = button_map & 0x7F
+        button_map >>= 7
+        body.append(b | (0x80 if button_map else 0))
+        if not button_map:
+            break
+    return bytes([0x23]) + bytes(body)
+
+
+def feed(click: ZwiftClick, *messages: bytes):
+    for m in messages:
+        click._handle_notification(None, bytearray(m))
+
+
+def test_parse_protobuf_varints_and_skips_other_types():
+    # field 1 = 150 (two-byte varint), field 3 = bytes "ab" (skipped), field 2 = 1
+    data = bytes([0x08, 0x96, 0x01, 0x1A, 0x02, 0x61, 0x62, 0x10, 0x01])
+    assert parse_protobuf(data) == {1: 150, 2: 1}
+
+
+def test_click_press_fires_once_until_released():
+    click = ZwiftClick("addr")
+    feed(click, click_msg(1, 1), click_msg(0, 1), click_msg(0, 1))  # plus held
+    assert click.pop_presses() == [UP]
+    feed(click, click_msg(1, 1), click_msg(0, 1))  # released and pressed again
+    feed(click, click_msg(1, 0))  # minus
+    assert click.pop_presses() == [UP, DOWN]
+    assert click.pop_presses() == []
+
+
+def test_missing_field_does_not_count_as_press():
+    click = ZwiftClick("addr")
+    feed(click, bytes([0x37, 0x08, 0x01]))  # plus released, minus absent
+    assert click.pop_presses() == []
+
+
+def test_ride_keypad_bits_are_inverted():
+    click = ZwiftClick("addr")
+    released = 0xFFFFFFFF
+    feed(click, ride_msg(released))
+    assert click.pop_presses() == []
+    feed(click, ride_msg(released & ~0x2000))  # shift up (right)
+    feed(click, ride_msg(released), ride_msg(released & ~0x0400))  # shift down (left)
+    assert click.pop_presses() == [UP, DOWN]
+
+
+def test_battery_keepalive_and_junk():
+    click = ZwiftClick("addr")
+    feed(click, bytes([0x19, 0x08, 0x00, 0x10, 0x55]), bytes([0x15]), bytes([0x37, 0x08]), b"")
+    assert click.battery == 0x55
+    assert click.pop_presses() == []
+
+
+def test_disconnect_clears_held_buttons():
+    click = ZwiftClick("addr")
+    feed(click, click_msg(0, 1))
+    click._on_disconnected(None)
+    feed(click, click_msg(0, 1))  # still held after reconnecting counts as a new press
+    assert click.pop_presses() == [UP, UP]
+
+
+def test_handshake_subscribes_then_says_ride_on():
+    calls = []
+
+    class FakeClient:
+        async def start_notify(self, uuid, callback):
+            calls.append(("notify", uuid))
+
+        async def write_gatt_char(self, uuid, data, response=None):
+            calls.append(("write", uuid, bytes(data)))
+
+    click = ZwiftClick("addr")
+    click.client = FakeClient()
+    asyncio.run(click._setup_notifications())
+    assert calls == [("notify", ASYNC_UUID), ("notify", SYNC_TX_UUID), ("write", SYNC_RX_UUID, RIDE_ON)]
+
+
+def test_simulated_press_is_queued():
+    click = ZwiftClick("addr", simulation_mode=True)
+    click.simulate_button(DOWN)
+    assert click.pop_presses() == [DOWN]
