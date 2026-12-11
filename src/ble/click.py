@@ -31,7 +31,6 @@ RIDE_ON = b"RideOn"
 CLICK_KEYPAD = 0x37
 RIDE_KEYPAD = 0x23
 BATTERY = 0x19
-KEEP_ALIVE = 0x15
 
 # Button names that presses are reported by.
 PLUS, MINUS = "plus", "minus"
@@ -146,8 +145,7 @@ class ZwiftClick:
         try:
             fields = parse_protobuf(body)
         except (ValueError, IndexError):
-            print(f"Zwift Click: unreadable message {data.hex()}")
-            return
+            return  # not protobuf, e.g. the 0xff status blocks sent on connect
         if kind == CLICK_KEYPAD:
             # A missing field means "no news" for that button, not pressed.
             if 1 in fields:
@@ -160,8 +158,7 @@ class ZwiftClick:
         elif kind == BATTERY:
             if 2 in fields:
                 self.battery = fields[2]
-        elif kind != KEEP_ALIVE:
-            print(f"Zwift Click: unknown message {data.hex()}")
+        # Anything else (keep-alives, device info on connect) is ignored.
 
     def _ride_keypad(self, held: int):
         # Only buttons that went down since the last message count as presses.
