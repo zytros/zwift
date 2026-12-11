@@ -20,6 +20,8 @@ SUCCESS_HOVER = "#16a34a"
 # Dark label colours for text on the accent and success buttons.
 ON_ACCENT = "#04121a"
 ON_SUCCESS = "#04150a"
+# Ring around the button the controller's arrows have selected.
+FOCUS_RING = "#ffffff"
 WARNING = "#f59e0b"
 WARNING_HOVER = "#d97706"
 DANGER = "#ef4444"

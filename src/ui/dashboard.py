@@ -9,7 +9,7 @@ from typing import Callable
 from src.workout.engine import WorkoutEngine, cadence_status
 from src.workout.recorder import RideRecording
 from src.ble.trainer import D500Trainer
-from src.ble.click import A, B, MINUS, PLUS, Y
+from src.ble.click import B, MINUS, PLUS, Y
 from src.ble import loop as ble_loop
 from src.ui import theme as t
 
@@ -140,6 +140,7 @@ class DashboardView(ctk.CTkFrame):
         self.start_btn = t.button(bar, "Start", self.toggle_start_pause, kind="success",
                                   width=170, height=50, font=t.font(16, "bold"))
         self.start_btn.grid(row=0, column=0, sticky="w")
+        self.default_focus = self.start_btn
 
         middle = ctk.CTkFrame(bar, fg_color="transparent")
         middle.grid(row=0, column=1, sticky="w", padx=12)
@@ -252,13 +253,14 @@ class DashboardView(ctk.CTkFrame):
             ble_loop.submit(self.trainer.set_target_power(target))
 
     def handle_button(self, button: str):
-        """A Zwift Click press. B has to be pressed twice, so a stray press can't end the ride."""
+        """A Zwift Click shortcut (A and the arrows are handled by the app's focus navigation).
+
+        B has to be pressed twice, so a stray press can't end the ride.
+        """
         if button == PLUS:
             self.adjust_intensity(0.05)
         elif button == MINUS:
             self.adjust_intensity(-0.05)
-        elif button == A:
-            self.toggle_start_pause()
         elif button == Y:
             self.engine.skip_segment()
         elif button == B:

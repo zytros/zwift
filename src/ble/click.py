@@ -36,13 +36,14 @@ KEEP_ALIVE = 0x15
 # Button names that presses are reported by.
 PLUS, MINUS = "plus", "minus"
 A, B, Y, Z = "A", "B", "Y", "Z"
+LEFT, UP, RIGHT, DOWN = "left", "up", "right", "down"
 
 # The same press arriving again within this time is a duplicate, not a second press.
 DUPLICATE_WINDOW_S = 0.3
 
 # Ride keypad bit map (Zwift Ride, Click v2), as decoded by the open-source BikeControl app.
 RIDE_BUTTONS = {
-    0x0001: "left", 0x0002: "up", 0x0004: "right", 0x0008: "down",
+    0x0001: LEFT, 0x0002: UP, 0x0004: RIGHT, 0x0008: DOWN,
     0x0010: A, 0x0020: B, 0x0040: Y, 0x0080: Z,
     0x0100: MINUS,              # shift up left; on the Click v2 the left puck's minus
     0x0200: "shift down left", 0x0400: "power-up left", 0x0800: "on/off left",

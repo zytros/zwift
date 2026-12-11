@@ -11,7 +11,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
 from src.workout.recorder import RideRecording
 from src.strava.client import StravaClient, StravaError, DuplicateActivity, activity_url
-from src.ble.click import A
+from src.ble.click import B
 from src.ui import theme as t
 from src.ui.background import run_in_background
 from src.ui.files import reveal_in_file_manager
@@ -42,8 +42,8 @@ class SummaryView(ctk.CTkFrame):
         self._build_share(save_error)
 
     def handle_button(self, button: str):
-        """A Zwift Click press: A is Done."""
-        if button == A:
+        """A Zwift Click press: B is Done, like going back."""
+        if button == B:
             self.on_done()
 
     # --- Layout -------------------------------------------------------------------
@@ -60,8 +60,9 @@ class SummaryView(ctk.CTkFrame):
         if self.recording.simulated:
             ctk.CTkLabel(titles, text="Recorded in simulation mode: this is generated data, not a real ride",
                          font=t.font(13, "bold"), text_color=t.WARNING).pack(anchor="w", pady=(4, 0))
-        t.button(bar, "Done", self.on_done, kind="success", width=140, height=46,
-                 font=t.font(16, "bold")).grid(row=0, column=1, sticky="e")
+        self.default_focus = t.button(bar, "Done", self.on_done, kind="success", width=140, height=46,
+                                      font=t.font(16, "bold"))
+        self.default_focus.grid(row=0, column=1, sticky="e")
 
     def _build_tiles(self):
         s = self.stats

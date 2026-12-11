@@ -6,12 +6,13 @@ from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
 from src.ble.trainer import D500Trainer
-from src.ble.click import A, ZwiftControllers
+from src.ble.click import A, DOWN, LEFT, RIGHT, UP, ZwiftControllers
 from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
 from src.ui import theme as t
 from src.ui.profile import ProfileStrip
+from src.ui.focus import FocusNavigator
 from src.ui.designer import DesignerView
 from src.ui.summary import SummaryView
 from src.workout.recorder import RideRecording, rides_dir
@@ -41,6 +42,7 @@ class ZwiftTrainerApp(ctk.CTk):
         
         self.current_view = None
         self.home_view = None
+        self.focus = FocusNavigator()
         self.designer_draft: Optional[Workout] = None
         self.strava = StravaClient()
         self.show_home_view()
@@ -98,8 +100,9 @@ class ZwiftTrainerApp(ctk.CTk):
         actions.grid(row=0, column=1, rowspan=3, sticky="e", padx=22, pady=(18, 0))
         t.button(actions, "Import .zwo", self.import_zwo, kind="ghost", width=130, height=46).pack(side="left", padx=(0, 10))
         t.button(actions, "Design", self.show_designer, kind="ghost", width=110, height=46).pack(side="left", padx=(0, 10))
-        t.button(actions, "Start workout", self.show_dashboard, kind="success", width=190, height=46,
-                 font=t.font(16, "bold")).pack(side="left")
+        view.default_focus = t.button(actions, "Start workout", self.show_dashboard, kind="success",
+                                      width=190, height=46, font=t.font(16, "bold"))
+        view.default_focus.pack(side="left")
 
         self.profile_strip = ProfileStrip(workout_card, w, height=90)
         self.profile_strip.grid(row=3, column=0, columnspan=2, sticky="ew", padx=22, pady=(14, 20))
@@ -243,14 +246,17 @@ class ZwiftTrainerApp(ctk.CTk):
 
     def poll_controller(self):
         # Presses are queued on the BLE thread; handle them here on the Tk thread.
-        # Each screen maps buttons to its own actions in handle_button(); the home
-        # screen is a plain frame, so it is handled here.
+        # Arrows move the highlight between buttons and A presses it, on every
+        # screen. Other buttons are shortcuts a screen handles in handle_button().
         for button in self.click.pop_presses():
-            handler = getattr(self.current_view, "handle_button", None)
-            if handler:
-                handler(button)
-            elif self.current_view is self.home_view and button == A:
-                self.show_dashboard()
+            if button in (LEFT, RIGHT, UP, DOWN):
+                self.focus.move(self.current_view, button)
+            elif button == A:
+                self.focus.activate(self.current_view)
+            else:
+                handler = getattr(self.current_view, "handle_button", None)
+                if handler:
+                    handler(button)
         self.after(CONTROLLER_POLL_MS, self.poll_controller)
 
     def on_close(self):
