@@ -34,9 +34,18 @@ KEEP_ALIVE = 0x15
 
 UP, DOWN = "UP", "DOWN"
 
-# Ride keypad bit map (Click v2 reports its buttons this way).
-RIDE_UP_BITS = 0x0002 | 0x0200 | 0x2000    # up arrow, shift up left, shift up right
-RIDE_DOWN_BITS = 0x0008 | 0x0400 | 0x4000  # down arrow, shift down left, shift down right
+# Ride keypad bit map (Zwift Ride, Click v2), as decoded by the open-source BikeControl app.
+RIDE_BUTTONS = {
+    0x0001: "left", 0x0002: "up", 0x0004: "right", 0x0008: "down",
+    0x0010: "A", 0x0020: "B", 0x0040: "Y", 0x0080: "Z",
+    0x0100: "minus",            # shift up left; on the Click v2 the left puck's minus
+    0x0200: "shift down left", 0x0400: "power-up left", 0x0800: "on/off left",
+    0x1000: "plus",             # shift up right; on the Click v2 the right puck's plus
+    0x2000: "shift down right", 0x4000: "power-up right", 0x8000: "on/off right",
+}
+RIDE_ALL_BITS = 0xFFFF
+# Buttons that steer the workout; every other press is only printed for now.
+RIDE_ACTIONS = {"plus": "UP", "minus": "DOWN"}
 
 
 def parse_protobuf(data: bytes) -> Dict[int, int]:
@@ -83,6 +92,7 @@ class ZwiftClick:
         self.battery: Optional[int] = None
         self._presses: "queue.SimpleQueue[str]" = queue.SimpleQueue()
         self._held = {UP: False, DOWN: False}
+        self._ride_held = 0  # bit map of Ride keypad buttons currently held
 
     async def connect(self):
         if self.simulation_mode:
@@ -105,6 +115,7 @@ class ZwiftClick:
         print("Zwift Click disconnected.")
         self.is_connected = False
         self._held = {UP: False, DOWN: False}
+        self._ride_held = 0
 
     async def disconnect(self):
         if self.client and self.client.is_connected:
@@ -139,14 +150,25 @@ class ZwiftClick:
                 self._set_held(DOWN, fields[2] == 0)
         elif kind == RIDE_KEYPAD:
             if 1 in fields:
-                pressed = ~fields[1]
-                self._set_held(UP, bool(pressed & RIDE_UP_BITS))
-                self._set_held(DOWN, bool(pressed & RIDE_DOWN_BITS))
+                self._ride_keypad(~fields[1] & RIDE_ALL_BITS)
         elif kind == BATTERY:
             if 2 in fields:
                 self.battery = fields[2]
         elif kind != KEEP_ALIVE:
             print(f"Zwift Click: unknown message {data.hex()}")
+
+    def _ride_keypad(self, held: int):
+        # Only buttons that went down since the last message count as presses.
+        for bit in range(16):
+            mask = 1 << bit
+            if held & mask and not self._ride_held & mask:
+                name = RIDE_BUTTONS.get(mask, f"button 0x{mask:04x}")
+                action = RIDE_ACTIONS.get(name)
+                if action:
+                    self._presses.put(action)
+                else:
+                    print(f"Zwift Click: {name} pressed")
+        self._ride_held = held
 
     def _set_held(self, button: str, held: bool):
         # Fire once per press, on the press itself, however long it is held.

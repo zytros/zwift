@@ -46,14 +46,24 @@ def test_missing_field_does_not_count_as_press():
     assert click.pop_presses() == []
 
 
-def test_ride_keypad_bits_are_inverted():
+def test_ride_keypad_plus_and_minus_change_intensity(capsys):
     click = ZwiftClick("addr")
     released = 0xFFFFFFFF
     feed(click, ride_msg(released))
     assert click.pop_presses() == []
-    feed(click, ride_msg(released & ~0x2000))  # shift up (right)
-    feed(click, ride_msg(released), ride_msg(released & ~0x0400))  # shift down (left)
+    feed(click, ride_msg(released & ~0x1000), ride_msg(released & ~0x1000))  # plus, held
+    feed(click, ride_msg(released), ride_msg(released & ~0x0100))  # minus
     assert click.pop_presses() == [UP, DOWN]
+    assert capsys.readouterr().out == ""
+
+
+def test_other_ride_buttons_are_printed(capsys):
+    click = ZwiftClick("addr")
+    released = 0xFFFFFFFF
+    feed(click, ride_msg(released & ~0x0002), ride_msg(released & ~0x0002 & ~0x0010))  # up, then A too
+    feed(click, ride_msg(released & ~0x10000))  # bit outside the 16 known buttons: ignored
+    assert click.pop_presses() == []
+    assert capsys.readouterr().out == "Zwift Click: up pressed\nZwift Click: A pressed\n"
 
 
 def test_battery_keepalive_and_junk():
