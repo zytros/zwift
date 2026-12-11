@@ -136,3 +136,36 @@ def test_simulated_controllers():
     assert controllers.is_connected
     controllers.simulate_button(UP)
     assert controllers.pop_presses() == [UP]
+
+
+def test_duplicate_press_from_both_pucks_counts_once(monkeypatch):
+    import src.ble.click as click_mod
+    clock = [100.0]
+    monkeypatch.setattr(click_mod.time, "monotonic", lambda: clock[0])
+
+    controllers = click_mod.ZwiftControllers()
+    left = controllers.devices["left"] = ZwiftClick("left")
+    right = controllers.devices["right"] = ZwiftClick("right")
+    plus = ride_msg(0xFFFFFFFF & ~0x1000)
+    released = ride_msg(0xFFFFFFFF)
+
+    feed(right, plus)
+    clock[0] += 0.02
+    feed(left, plus)  # the same press reported over the other connection
+    assert controllers.pop_presses() == [UP]
+
+    clock[0] += 0.02
+    feed(right, released)
+    feed(left, released)
+    clock[0] += 0.5  # a real second press, well after the first
+    feed(right, plus)
+    assert controllers.pop_presses() == [UP]
+
+
+def test_quick_presses_of_different_buttons_both_count(monkeypatch):
+    import src.ble.click as click_mod
+    monkeypatch.setattr(click_mod.time, "monotonic", lambda: 5.0)
+    controllers = click_mod.ZwiftControllers()
+    controllers.simulate_button(UP)
+    controllers.simulate_button(DOWN)
+    assert sorted(controllers.pop_presses()) == [DOWN, UP]
