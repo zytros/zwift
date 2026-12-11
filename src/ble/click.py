@@ -1,4 +1,4 @@
-"""Zwift Click remote: connect over BLE and turn button presses into "UP" / "DOWN".
+"""Zwift Click remote: connect over BLE and report button presses ("plus", "minus", "A", ...).
 
 The protocol is not public; this follows the community reverse engineering
 (Zwift Click / Play / Ride share it):
@@ -15,8 +15,8 @@ The protocol is not public; this follows the community reverse engineering
   0x19  Battery: field 2 = level in percent.
   0x15  Keep-alive, no content.
 
-Notifications arrive on the BLE thread, so presses are queued and the UI
-collects them with pop_presses() on the Tk thread.
+Notifications arrive on the BLE thread, so presses are queued as button names
+("plus", "A", ...) and the UI collects them with pop_presses() on the Tk thread.
 """
 import queue
 import time
@@ -34,6 +34,7 @@ BATTERY = 0x19
 KEEP_ALIVE = 0x15
 
 UP, DOWN = "UP", "DOWN"
+PLUS, MINUS = "plus", "minus"
 
 # The same press arriving again within this time is a duplicate, not a second press.
 DUPLICATE_WINDOW_S = 0.3
@@ -48,8 +49,8 @@ RIDE_BUTTONS = {
     0x2000: "shift down right", 0x4000: "power-up right", 0x8000: "on/off right",
 }
 RIDE_ALL_BITS = 0xFFFF
-# Buttons that steer the workout; every other press is only printed for now.
-RIDE_ACTIONS = {"plus": "UP", "minus": "DOWN"}
+# Buttons that steer the workout; the app only prints the others for now.
+BUTTON_ACTIONS = {PLUS: UP, MINUS: DOWN}
 
 
 def parse_protobuf(data: bytes) -> Dict[int, int]:
@@ -96,7 +97,7 @@ class ZwiftClick:
         self.battery: Optional[int] = None
         # (time.monotonic() on arrival, action), so duplicates can be told apart later.
         self._presses: "queue.SimpleQueue[Tuple[float, str]]" = queue.SimpleQueue()
-        self._held = {UP: False, DOWN: False}
+        self._held = {PLUS: False, MINUS: False}  # Click v1 keypad
         self._ride_held = 0  # bit map of Ride keypad buttons currently held
 
     async def connect(self):
@@ -119,7 +120,7 @@ class ZwiftClick:
     def _on_disconnected(self, client):
         print("Zwift Click disconnected.")
         self.is_connected = False
-        self._held = {UP: False, DOWN: False}
+        self._held = {PLUS: False, MINUS: False}
         self._ride_held = 0
 
     async def disconnect(self):
@@ -150,9 +151,9 @@ class ZwiftClick:
         if kind == CLICK_KEYPAD:
             # A missing field means "no news" for that button, not pressed.
             if 1 in fields:
-                self._set_held(UP, fields[1] == 0)
+                self._set_held(PLUS, fields[1] == 0)
             if 2 in fields:
-                self._set_held(DOWN, fields[2] == 0)
+                self._set_held(MINUS, fields[2] == 0)
         elif kind == RIDE_KEYPAD:
             if 1 in fields:
                 self._ride_keypad(~fields[1] & RIDE_ALL_BITS)
@@ -167,12 +168,7 @@ class ZwiftClick:
         for bit in range(16):
             mask = 1 << bit
             if held & mask and not self._ride_held & mask:
-                name = RIDE_BUTTONS.get(mask, f"button 0x{mask:04x}")
-                action = RIDE_ACTIONS.get(name)
-                if action:
-                    self._press(action)
-                else:
-                    print(f"Zwift Click: {name} pressed")
+                self._press(RIDE_BUTTONS.get(mask, f"button 0x{mask:04x}"))
         self._ride_held = held
 
     def _set_held(self, button: str, held: bool):
@@ -182,11 +178,11 @@ class ZwiftClick:
         self._held[button] = held
 
     # --- UI side (Tk thread) ------------------------------------------------------------
-    def _press(self, action: str):
-        self._presses.put((time.monotonic(), action))
+    def _press(self, button: str):
+        self._presses.put((time.monotonic(), button))
 
     def pop_timed_presses(self) -> List[Tuple[float, str]]:
-        """Return (arrival time, action) for presses since the last call, oldest first."""
+        """Return (arrival time, button) for presses since the last call, oldest first."""
         presses = []
         while True:
             try:
@@ -196,11 +192,11 @@ class ZwiftClick:
 
     def pop_presses(self) -> List[str]:
         """Return the presses that arrived since the last call, oldest first."""
-        return [action for _, action in self.pop_timed_presses()]
+        return [button for _, button in self.pop_timed_presses()]
 
-    def simulate_button(self, action: str):
-        """Queue a press as if it came from the remote ('UP' or 'DOWN')."""
-        self._press(action)
+    def simulate_button(self, button: str):
+        """Queue a press as if it came from the remote, e.g. PLUS or "A"."""
+        self._press(button)
 
 
 class ZwiftControllers:
@@ -215,7 +211,7 @@ class ZwiftControllers:
         self.simulation_mode = simulation_mode
         self.devices: Dict[str, ZwiftClick] = {}
         self._simulated = ZwiftClick("simulated", simulation_mode=True)
-        self._last_press: Dict[str, float] = {}  # action -> arrival time of its last press
+        self._last_press: Dict[str, float] = {}  # button -> arrival time of its last press
 
     @property
     def connected(self) -> List[ZwiftClick]:
@@ -250,22 +246,22 @@ class ZwiftControllers:
             await device.disconnect()
 
     def pop_presses(self) -> List[str]:
-        """Merged presses, oldest first, with duplicates dropped.
+        """Merged button presses, oldest first, with duplicates dropped.
 
-        One physical press can arrive twice (the right puck's presses seem to be
-        reported over both pucks' connections), so the same action again within
-        DUPLICATE_WINDOW_S counts once.
+        The left Click v2 puck also passes on the right puck's presses, so with
+        both connected each right-hand press arrives twice. The same button again
+        within DUPLICATE_WINDOW_S counts once.
         """
         timed = self._simulated.pop_timed_presses()
         for device in list(self.devices.values()):
             timed.extend(device.pop_timed_presses())
         presses = []
-        for when, action in sorted(timed):
-            last = self._last_press.get(action)
+        for when, button in sorted(timed):
+            last = self._last_press.get(button)
             if last is None or when - last >= DUPLICATE_WINDOW_S:
-                presses.append(action)
-            self._last_press[action] = when
+                presses.append(button)
+            self._last_press[button] = when
         return presses
 
-    def simulate_button(self, action: str):
-        self._simulated.simulate_button(action)
+    def simulate_button(self, button: str):
+        self._simulated.simulate_button(button)

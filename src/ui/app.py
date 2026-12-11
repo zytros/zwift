@@ -6,7 +6,7 @@ from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
 from src.ble.trainer import D500Trainer
-from src.ble.click import ZwiftControllers
+from src.ble.click import BUTTON_ACTIONS, ZwiftControllers
 from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
@@ -242,8 +242,11 @@ class ZwiftTrainerApp(ctk.CTk):
 
     def poll_controller(self):
         # Presses are queued on the BLE thread; handle them here on the Tk thread.
-        for action in self.click.pop_presses():
-            if isinstance(self.current_view, DashboardView):
+        for button in self.click.pop_presses():
+            action = BUTTON_ACTIONS.get(button)
+            if action is None:
+                print(f"Zwift Click: {button} pressed")
+            elif isinstance(self.current_view, DashboardView):
                 self.current_view.handle_controller(action)
         self.after(CONTROLLER_POLL_MS, self.poll_controller)
 
