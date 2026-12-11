@@ -2,7 +2,7 @@ import customtkinter as ctk
 from typing import Callable
 from src.ble.scanner import BLEScanner
 from src.ble.trainer import D500Trainer
-from src.ble.click import ZwiftClick
+from src.ble.click import ZwiftControllers
 from src.ble.loop import run_in_ui
 from src.ui import theme as t
 
@@ -14,7 +14,7 @@ def _signal_bars(rssi: int) -> str:
 
 
 class ConnectionView(ctk.CTkFrame):
-    def __init__(self, master, trainer: D500Trainer, click: ZwiftClick, on_back_callback: Callable[[], None]):
+    def __init__(self, master, trainer: D500Trainer, click: ZwiftControllers, on_back_callback: Callable[[], None]):
         super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.trainer = trainer
         self.click = click
@@ -90,8 +90,7 @@ class ConnectionView(ctk.CTkFrame):
             card["name"].configure(text=f"{label} (simulated)")
             card["pill"].set("Simulation", t.ACCENT)
         elif device.is_connected:
-            battery = getattr(device, "battery", None)
-            card["name"].configure(text=device.address if battery is None else f"{device.address} · {battery}% battery")
+            card["name"].configure(text=getattr(device, "summary", None) or device.address)
             card["pill"].set("Connected", t.SUCCESS)
         else:
             card["name"].configure(text="Not paired")
@@ -193,16 +192,18 @@ class ConnectionView(ctk.CTkFrame):
 
     def connect_click(self, address: str):
         self.status_lbl.configure(text=f"Connecting to controller ({address})…")
-        self.click.address = address
         self.click.simulation_mode = False
 
         def done(ok):
-            self.status_lbl.configure(text="Controller connected." if ok else "Could not connect to the controller.")
+            # Each Click v2 puck is its own device: connect both, one after the other.
+            self.status_lbl.configure(
+                text=f"Controller connected ({len(self.click.connected)} in total)." if ok
+                else "Could not connect to the controller.")
             self.refresh_device_status()
 
         def error(e):
             self.status_lbl.configure(text=f"Controller connection error: {e}")
             self.refresh_device_status()
 
-        run_in_ui(self, self.click.connect(), done, error)
+        run_in_ui(self, self.click.connect(address), done, error)
         self.refresh_device_status()

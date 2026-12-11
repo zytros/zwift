@@ -101,3 +101,38 @@ def test_simulated_press_is_queued():
     click = ZwiftClick("addr", simulation_mode=True)
     click.simulate_button(DOWN)
     assert click.pop_presses() == [DOWN]
+
+
+def test_two_controllers_connect_and_merge_presses(monkeypatch):
+    from src.ble.click import ZwiftControllers
+
+    async def fake_connect(self):
+        self.is_connected = True
+        return True
+
+    monkeypatch.setattr(ZwiftClick, "connect", fake_connect)
+    controllers = ZwiftControllers()
+    assert not controllers.is_connected and controllers.summary == "Not paired"
+
+    assert asyncio.run(controllers.connect("left"))
+    assert asyncio.run(controllers.connect("right"))
+    assert asyncio.run(controllers.connect("left"))  # already connected: kept, not duplicated
+    assert len(controllers.connected) == 2
+
+    left, right = controllers.devices["left"], controllers.devices["right"]
+    feed(left, ride_msg(0xFFFFFFFF & ~0x0100))   # minus on the left puck
+    feed(right, ride_msg(0xFFFFFFFF & ~0x1000))  # plus on the right puck
+    right.battery = 80
+    assert sorted(controllers.pop_presses()) == [DOWN, UP]
+    assert controllers.summary == "2 connected · 80% battery"
+
+    left._on_disconnected(None)
+    assert controllers.is_connected and controllers.summary == "1 connected · 80% battery"
+
+
+def test_simulated_controllers():
+    from src.ble.click import ZwiftControllers
+    controllers = ZwiftControllers(simulation_mode=True)
+    assert controllers.is_connected
+    controllers.simulate_button(UP)
+    assert controllers.pop_presses() == [UP]

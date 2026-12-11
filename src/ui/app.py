@@ -6,7 +6,7 @@ from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
 from src.ble.trainer import D500Trainer
-from src.ble.click import ZwiftClick
+from src.ble.click import ZwiftControllers
 from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
@@ -34,7 +34,7 @@ class ZwiftTrainerApp(ctk.CTk):
 
         self.ftp = 200
         self.trainer = D500Trainer("D500-Trainer", simulation_mode=True)
-        self.click = ZwiftClick("Zwift-Click", simulation_mode=True)
+        self.click = ZwiftControllers(simulation_mode=True)
         
         self.current_workout: Workout = self.get_default_workout()
         self.engine: WorkoutEngine = WorkoutEngine(self.current_workout, ftp=self.ftp)

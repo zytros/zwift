@@ -189,3 +189,58 @@ class ZwiftClick:
     def simulate_button(self, action: str):
         """Queue a press as if it came from the remote ('UP' or 'DOWN')."""
         self._presses.put(action)
+
+
+class ZwiftControllers:
+    """All paired Zwift controllers, used as one remote.
+
+    The Click v2 is two pucks (arrows and minus; A/B/Y/Z and plus), and each is
+    its own BLE device with its own connection. Presses from all of them are
+    merged.
+    """
+
+    def __init__(self, simulation_mode: bool = False):
+        self.simulation_mode = simulation_mode
+        self.devices: Dict[str, ZwiftClick] = {}
+        self._simulated = ZwiftClick("simulated", simulation_mode=True)
+
+    @property
+    def connected(self) -> List[ZwiftClick]:
+        # list(): connect() adds devices on the BLE thread while the UI reads them.
+        return [d for d in list(self.devices.values()) if d.is_connected]
+
+    @property
+    def is_connected(self) -> bool:
+        return self.simulation_mode or bool(self.connected)
+
+    @property
+    def summary(self) -> str:
+        """Short status for the pairing screen, e.g. "2 connected · 85%, 80% battery"."""
+        connected = self.connected
+        if not connected:
+            return "Not paired"
+        text = f"{len(connected)} connected"
+        batteries = [f"{d.battery}%" for d in connected if d.battery is not None]
+        return f"{text} · {', '.join(batteries)} battery" if batteries else text
+
+    async def connect(self, address: str) -> bool:
+        """Connect one controller; ones already connected stay connected."""
+        device = self.devices.get(address)
+        if device is None:
+            device = self.devices[address] = ZwiftClick(address)
+        if device.is_connected:
+            return True
+        return await device.connect()
+
+    async def disconnect(self):
+        for device in list(self.devices.values()):
+            await device.disconnect()
+
+    def pop_presses(self) -> List[str]:
+        presses = self._simulated.pop_presses()
+        for device in list(self.devices.values()):
+            presses.extend(device.pop_presses())
+        return presses
+
+    def simulate_button(self, action: str):
+        self._simulated.simulate_button(action)
