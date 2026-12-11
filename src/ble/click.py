@@ -33,8 +33,9 @@ RIDE_KEYPAD = 0x23
 BATTERY = 0x19
 KEEP_ALIVE = 0x15
 
-UP, DOWN = "UP", "DOWN"
+# Button names that presses are reported by.
 PLUS, MINUS = "plus", "minus"
+A, B, Y, Z = "A", "B", "Y", "Z"
 
 # The same press arriving again within this time is a duplicate, not a second press.
 DUPLICATE_WINDOW_S = 0.3
@@ -42,15 +43,13 @@ DUPLICATE_WINDOW_S = 0.3
 # Ride keypad bit map (Zwift Ride, Click v2), as decoded by the open-source BikeControl app.
 RIDE_BUTTONS = {
     0x0001: "left", 0x0002: "up", 0x0004: "right", 0x0008: "down",
-    0x0010: "A", 0x0020: "B", 0x0040: "Y", 0x0080: "Z",
-    0x0100: "minus",            # shift up left; on the Click v2 the left puck's minus
+    0x0010: A, 0x0020: B, 0x0040: Y, 0x0080: Z,
+    0x0100: MINUS,              # shift up left; on the Click v2 the left puck's minus
     0x0200: "shift down left", 0x0400: "power-up left", 0x0800: "on/off left",
-    0x1000: "plus",             # shift up right; on the Click v2 the right puck's plus
+    0x1000: PLUS,               # shift up right; on the Click v2 the right puck's plus
     0x2000: "shift down right", 0x4000: "power-up right", 0x8000: "on/off right",
 }
 RIDE_ALL_BITS = 0xFFFF
-# Buttons that steer the workout; the app only prints the others for now.
-BUTTON_ACTIONS = {PLUS: UP, MINUS: DOWN}
 
 
 def parse_protobuf(data: bytes) -> Dict[int, int]:

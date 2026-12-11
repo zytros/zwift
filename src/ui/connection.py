@@ -2,7 +2,7 @@ import customtkinter as ctk
 from typing import Callable
 from src.ble.scanner import BLEScanner
 from src.ble.trainer import D500Trainer
-from src.ble.click import ZwiftControllers
+from src.ble.click import B, ZwiftControllers
 from src.ble.loop import run_in_ui
 from src.ui import theme as t
 
@@ -79,6 +79,11 @@ class ConnectionView(ctk.CTkFrame):
 
         self.refresh_device_status()
         self._poll_status()
+
+    def handle_button(self, button: str):
+        """A Zwift Click press: B goes back."""
+        if button == B:
+            self.on_back_callback()
 
     def _poll_status(self):
         # Devices can drop out on the BLE thread at any time; keep the screen in step.

@@ -7,6 +7,7 @@ import customtkinter as ctk
 from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout import designer as d
+from src.ble.click import B
 from src.ui import theme as t
 from src.ui.profile import ProfileStrip
 
@@ -60,6 +61,11 @@ class DesignerView(ctk.CTkFrame):
         self.rebuild_list()
         self.show_editor()
         self.refresh_summary()
+
+    def handle_button(self, button: str):
+        """A Zwift Click press: B goes back, keeping the draft like the Hub button."""
+        if button == B:
+            self.on_back(self.workout)
 
     # --- Layout -------------------------------------------------------------------
     def _build_top_bar(self):

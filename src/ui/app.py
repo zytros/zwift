@@ -6,7 +6,7 @@ from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
 from src.ble.trainer import D500Trainer
-from src.ble.click import BUTTON_ACTIONS, ZwiftControllers
+from src.ble.click import A, ZwiftControllers
 from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
@@ -40,6 +40,7 @@ class ZwiftTrainerApp(ctk.CTk):
         self.engine: WorkoutEngine = WorkoutEngine(self.current_workout, ftp=self.ftp)
         
         self.current_view = None
+        self.home_view = None
         self.designer_draft: Optional[Workout] = None
         self.strava = StravaClient()
         self.show_home_view()
@@ -68,7 +69,7 @@ class ZwiftTrainerApp(ctk.CTk):
     def show_home_view(self):
         self.clear_view()
         view = ctk.CTkFrame(self, fg_color=t.BG, corner_radius=0)
-        self.current_view = view
+        self.current_view = self.home_view = view
         view.pack(fill="both", expand=True)
         view.grid_columnconfigure((0, 1), weight=1, uniform="home")
         view.grid_rowconfigure(2, weight=1)
@@ -242,12 +243,14 @@ class ZwiftTrainerApp(ctk.CTk):
 
     def poll_controller(self):
         # Presses are queued on the BLE thread; handle them here on the Tk thread.
+        # Each screen maps buttons to its own actions in handle_button(); the home
+        # screen is a plain frame, so it is handled here.
         for button in self.click.pop_presses():
-            action = BUTTON_ACTIONS.get(button)
-            if action is None:
-                print(f"Zwift Click: {button} pressed")
-            elif isinstance(self.current_view, DashboardView):
-                self.current_view.handle_controller(action)
+            handler = getattr(self.current_view, "handle_button", None)
+            if handler:
+                handler(button)
+            elif self.current_view is self.home_view and button == A:
+                self.show_dashboard()
         self.after(CONTROLLER_POLL_MS, self.poll_controller)
 
     def on_close(self):

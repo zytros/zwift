@@ -11,6 +11,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
 from src.workout.recorder import RideRecording
 from src.strava.client import StravaClient, StravaError, DuplicateActivity, activity_url
+from src.ble.click import A
 from src.ui import theme as t
 from src.ui.background import run_in_background
 from src.ui.files import reveal_in_file_manager
@@ -39,6 +40,11 @@ class SummaryView(ctk.CTkFrame):
         self._build_tiles()
         self._build_chart()
         self._build_share(save_error)
+
+    def handle_button(self, button: str):
+        """A Zwift Click press: A is Done."""
+        if button == A:
+            self.on_done()
 
     # --- Layout -------------------------------------------------------------------
     def _build_top_bar(self):

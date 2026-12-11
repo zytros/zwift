@@ -9,10 +9,12 @@ from typing import Callable
 from src.workout.engine import WorkoutEngine, cadence_status
 from src.workout.recorder import RideRecording
 from src.ble.trainer import D500Trainer
-from src.ble.click import DOWN, UP
+from src.ble.click import A, B, MINUS, PLUS, Y
 from src.ble import loop as ble_loop
 from src.ui import theme as t
 
+
+END_CONFIRM_MS = 3000
 
 class DashboardView(ctk.CTkFrame):
     def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback,
@@ -24,6 +26,7 @@ class DashboardView(ctk.CTkFrame):
         self.on_finish = on_finish
         self.recording = RideRecording(engine.workout.name, engine.ftp, simulated=trainer.simulation_mode)
         self._ended = False
+        self._end_armed = False  # B pressed once; a second press within END_CONFIRM_MS ends the ride
         self.power_trace: list[tuple[int, int]] = []  # (workout second, watts)
         self.finished = False
 
@@ -248,12 +251,29 @@ class DashboardView(ctk.CTkFrame):
             self.on_target_power_changed(target)
             ble_loop.submit(self.trainer.set_target_power(target))
 
-    def handle_controller(self, action: str):
-        """A Zwift Click press: plus raises intensity 5%, minus lowers it."""
-        if action == UP:
+    def handle_button(self, button: str):
+        """A Zwift Click press. B has to be pressed twice, so a stray press can't end the ride."""
+        if button == PLUS:
             self.adjust_intensity(0.05)
-        elif action == DOWN:
+        elif button == MINUS:
             self.adjust_intensity(-0.05)
+        elif button == A:
+            self.toggle_start_pause()
+        elif button == Y:
+            self.engine.skip_segment()
+        elif button == B:
+            if self._end_armed:
+                self.leave()
+            else:
+                self._end_armed = True
+                self.end_btn.configure(text="Press B again")
+                self.after(END_CONFIRM_MS, self._disarm_end)
+
+    def _disarm_end(self):
+        if not self.winfo_exists():  # the ride already ended and the screen is gone
+            return
+        self._end_armed = False
+        self.end_btn.configure(text="End ride")
 
     # --- Updates --------------------------------------------------------------------
     def update_telemetry(self, power: int, cadence: int, speed: float, hr: int):
