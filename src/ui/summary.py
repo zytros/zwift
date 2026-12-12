@@ -8,13 +8,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from matplotlib.ticker import FuncFormatter
 from src.workout.recorder import RideRecording
 from src.strava.client import StravaClient, StravaError, DuplicateActivity, activity_url
 from src.ble.click import B
 from src.ui import theme as t
 from src.ui.background import run_in_background
-from src.ui.files import reveal_in_file_manager
+from src.ui.files import open_file, reveal_in_file_manager
+from src.ui.ride_chart import draw_ride_chart
 
 STRAVA_API_SETTINGS = "https://www.strava.com/settings/api"
 
@@ -23,10 +23,11 @@ class SummaryView(ctk.CTkFrame):
     """Shown when a ride ends: stats, power chart, saved file and Strava upload."""
 
     def __init__(self, master, recording: RideRecording, saved_path: Optional[Path], save_error: str,
-                 strava: StravaClient, on_done: Callable[[], None]):
+                 strava: StravaClient, on_done: Callable[[], None], image_path: Optional[Path] = None):
         super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.recording = recording
         self.saved_path = saved_path
+        self.image_path = image_path
         self.strava = strava
         self.on_done = on_done
         self.stats = recording.stats()
@@ -92,23 +93,8 @@ class SummaryView(ctk.CTkFrame):
         fig, ax = plt.subplots(figsize=(8, 1.6), dpi=100, layout="constrained")
         self.fig = fig
         fig.patch.set_facecolor(t.SURFACE)
-        ax.set_facecolor(t.SURFACE)
-        for side in ("top", "right", "left"):
-            ax.spines[side].set_visible(False)
-        ax.spines["bottom"].set_color(t.BORDER)
-        ax.tick_params(colors=t.TEXT_MUTED, labelsize=9, length=0)
-        ax.grid(axis="y", color=t.BORDER, linewidth=0.8)
-        ax.set_axisbelow(True)
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: t.fmt_time(x)))
-
-        powers = [s.power for s in self.recording.samples]
-        xs = range(len(powers))
-        ax.fill_between(xs, powers, color=t.ACCENT, alpha=0.18, linewidth=0)
-        ax.plot(xs, powers, color=t.ACCENT, linewidth=1.3)
-        ax.axhline(self.stats["avg_power"], color=t.TEXT_MUTED, linewidth=1, linestyle=(0, (4, 4)))
-        ax.text(len(powers), self.stats["avg_power"], " avg", color=t.TEXT_MUTED, fontsize=8, va="center")
-        ax.set_xlim(0, max(1, len(powers) - 1))
-        ax.set_ylim(0, max(powers + [self.recording.ftp]) * 1.15)
+        # Like the workout screen: target blocks in zone colours, your power on top.
+        draw_ride_chart(ax, self.recording)
 
         self.canvas = FigureCanvasTkAgg(fig, master=card)
         widget = self.canvas.get_tk_widget()
@@ -144,15 +130,24 @@ class SummaryView(ctk.CTkFrame):
         if self.saved_path:
             ctk.CTkLabel(file_card, text=str(self.saved_path.parent), font=t.font(11), text_color=t.TEXT_DIM,
                          wraplength=360, justify="left").pack(anchor="w", padx=18)
-        btns = ctk.CTkFrame(file_card, fg_color="transparent")
-        btns.pack(fill="x", padx=18, pady=(10, 14), side="bottom")
-        if self.saved_path:
-            t.button(btns, "Open folder", self.open_folder, kind="primary", height=38
-                     ).pack(side="left", padx=(0, 8))
-        t.button(btns, "Save copy…", self.save_copy, kind="ghost", height=38).pack(side="left", padx=(0, 8))
-        self.delete_btn = t.button(btns, "Delete ride", self.delete_ride, kind="ghost", height=38,
+        if self.image_path:
+            ctk.CTkLabel(file_card, text="Chart image saved alongside (.png): add it as a photo on Strava",
+                         font=t.font(11), text_color=t.TEXT_MUTED, wraplength=300, justify="left"
+                         ).pack(anchor="w", padx=18, pady=(4, 0))
+        # Two rows of buttons, so they fit the card on narrow windows too.
+        manage = ctk.CTkFrame(file_card, fg_color="transparent")
+        manage.pack(fill="x", padx=18, pady=(0, 14), side="bottom")
+        t.button(manage, "Save copy…", self.save_copy, kind="ghost", height=38).pack(side="left", padx=(0, 8))
+        self.delete_btn = t.button(manage, "Delete ride", self.delete_ride, kind="ghost", height=38,
                                    text_color=t.DANGER)
         self.delete_btn.pack(side="left")
+        if self.saved_path:
+            view = ctk.CTkFrame(file_card, fg_color="transparent")
+            view.pack(fill="x", padx=18, pady=(10, 8), side="bottom")
+            t.button(view, "Open folder", self.open_folder, kind="primary", height=38
+                     ).pack(side="left", padx=(0, 8))
+            if self.image_path:
+                t.button(view, "Open image", self.open_image, kind="ghost", height=38).pack(side="left")
 
         # Strava
         self.strava_card = t.card(row)
@@ -304,6 +299,12 @@ class SummaryView(ctk.CTkFrame):
         except OSError as e:
             self.file_lbl.configure(text=f"Could not open the folder: {e}", text_color=t.DANGER)
 
+    def open_image(self):
+        try:
+            open_file(self.image_path)
+        except OSError as e:
+            self.file_lbl.configure(text=f"Could not open the image: {e}", text_color=t.DANGER)
+
     def save_copy(self):
         path = filedialog.asksaveasfilename(title="Save ride", defaultextension=".tcx",
                                             initialfile=self.recording.default_filename(),
@@ -321,8 +322,9 @@ class SummaryView(ctk.CTkFrame):
             self._confirm_delete = True
             self.delete_btn.configure(text="Click again to delete")
             return
-        if self.saved_path and self.saved_path.exists():
-            self.saved_path.unlink()
+        for path in (self.saved_path, self.image_path):
+            if path and path.exists():
+                path.unlink()
         self.on_done()
 
     def destroy(self):
