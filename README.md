@@ -28,7 +28,9 @@ companion.
 - **Workout files:** import and export Zwift `.zwo` files (`Warmup`, `SteadyState`, `Ramp`, `Cooldown`).
 - **Ride recording:** every ride is recorded at 1 Hz and saved automatically as a `.tcx` file with one lap
   per workout block. A summary screen shows duration, distance, average and normalized power, IF, TSS,
-  energy, heart rate, cadence and a power chart.
+  energy, heart rate, cadence and a chart like the workout screen's: the target blocks in zone colours
+  with your actual power on top. The same chart, with the key numbers, is saved as a `.png` image next to
+  the ride, ready to add as a photo to the Strava activity.
 - **Strava upload:** upload the ride as an indoor activity from the summary screen (see below).
 - **Bluetooth pairing:** scan for and connect the trainer, the Zwift Click and a heart rate monitor.
 - **Heart rate monitor:** any chest strap using the standard Bluetooth Heart Rate profile (Garmin HRM-Dual,
@@ -77,6 +79,7 @@ zwift/
 │       ├── summary.py      # Ride summary and Strava upload screen
 │       ├── connection.py   # Bluetooth pairing screen
 │       ├── profile.py      # Zone-coloured workout profile widget
+│       ├── ride_chart.py   # Ride chart (target zones + actual power) and its .png image
 │       ├── files.py        # Show a file in the system file manager
 │       └── background.py   # Runs blocking work (network) off the UI thread
 └── tests/                  # pytest suite
@@ -132,9 +135,10 @@ conda run -n zwift-env python main.py
 
 Every ride is recorded once per second (power, cadence, heart rate, speed). When the workout finishes,
 or you press **End ride** or leave mid-ride, the ride is saved automatically as a `.tcx` file in
-`~/.local/share/d500-trainer/rides/` and the summary screen opens. From there you can **Open folder**
-(shows the file in your file manager, e.g. to upload it to Strava or another service by hand), save a copy
-elsewhere, or delete the ride.
+`~/.local/share/d500-trainer/rides/` and the summary screen opens. A chart image of the ride (`.png`, same
+name) is saved next to it. From there you can **Open folder** (shows the file in your file manager, e.g. to
+upload it to Strava or another service by hand), **Open image**, save a copy elsewhere, or delete the ride
+(which also deletes the image).
 
 To upload to Strava from the summary screen, do this once:
 
@@ -145,6 +149,9 @@ To upload to Strava from the summary screen, do this once:
 
 After that, **Upload to Strava** sends the ride as an indoor activity with the title and description you
 enter. Uploading the same ride twice is detected and refused by Strava.
+
+Strava's API does not let apps add photos, so add the chart image by hand: open the activity on Strava
+(the app or the website) and add the `.png` from the rides folder as a photo.
 
 The keys and login tokens are stored in `~/.config/d500-trainer/strava.json`, readable only by you.
 Rides recorded in simulation mode are titled "[Simulated]" by default so they aren't mistaken for real

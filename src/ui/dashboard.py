@@ -353,6 +353,8 @@ class DashboardView(ctk.CTkFrame):
         self._update_chart_progress()
 
     def tick(self):
+        # The target in force for the second about to be ridden, before the engine moves on.
+        ridden_target = self.engine.get_target_power()
         if self.engine.is_running and not self.engine.is_paused:
             target = self.engine.tick()
             if target is not None:
@@ -377,7 +379,7 @@ class DashboardView(ctk.CTkFrame):
             # The engine has already advanced; the second just ridden is current_time - 1.
             idx = self.engine.current_segment_index(at=self.engine.current_time - 1)
             self.recording.add_sample(self.trainer.power, self.trainer.cadence, hr,
-                                      speed,
+                                      speed, target=ridden_target,
                                       block=idx if idx is not None else len(self.engine.workout.segments) - 1)
 
         recording_now = self.engine.is_running and not self.engine.is_paused and not self.finished

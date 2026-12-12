@@ -19,6 +19,7 @@ class Sample:
     speed: float            # km/h
     distance: float         # cumulative metres
     block: int              # index of the workout block, used for laps
+    target: int = 0         # W the workout asked for in this second (0 = none)
 
 
 @dataclass
@@ -30,13 +31,14 @@ class RideRecording:
 
     # --- Recording --------------------------------------------------------------
     def add_sample(self, power: int, cadence: int, heart_rate: int, speed_kmh: float,
-                   block: int, now: Optional[datetime] = None) -> None:
+                   block: int, now: Optional[datetime] = None, target: int = 0) -> None:
         """Append one sample. Call once per second of riding (not while paused)."""
         now = now or datetime.now(timezone.utc)
         distance = self.samples[-1].distance if self.samples else 0.0
         distance += max(0.0, speed_kmh) / 3.6  # metres covered in this second
         self.samples.append(Sample(now, max(0, int(power)), max(0, int(cadence)),
-                                   max(0, int(heart_rate)), max(0.0, speed_kmh), distance, block))
+                                   max(0, int(heart_rate)), max(0.0, speed_kmh), distance, block,
+                                   max(0, int(target))))
 
     @property
     def start_time(self) -> Optional[datetime]:

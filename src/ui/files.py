@@ -1,9 +1,27 @@
-"""Show a file in the system file manager."""
+"""Show a file in the system file manager, or open it in its default app."""
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+def open_file(path: Path) -> None:
+    """Open a file in the app the system uses for it, e.g. an image viewer.
+
+    Raises OSError if nothing could be launched.
+    """
+    path = Path(path).resolve()
+    if sys.platform == "win32":
+        os.startfile(path)  # type: ignore[attr-defined]
+        return
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+        return
+    opener = shutil.which("xdg-open")
+    if not opener:
+        raise OSError("No app found to open the file (xdg-open is missing)")
+    subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def reveal_in_file_manager(path: Path) -> None:
