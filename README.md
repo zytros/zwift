@@ -30,13 +30,17 @@ companion.
   per workout block. A summary screen shows duration, distance, average and normalized power, IF, TSS,
   energy, heart rate, cadence and a power chart.
 - **Strava upload:** upload the ride as an indoor activity from the summary screen (see below).
-- **Bluetooth pairing:** scan for and connect the trainer and the Zwift Click.
+- **Bluetooth pairing:** scan for and connect the trainer, the Zwift Click and a heart rate monitor.
+- **Heart rate monitor:** any chest strap using the standard Bluetooth Heart Rate profile (Garmin HRM-Dual,
+  HRM-Pro, HRM-Fit, Polar H9/H10, Wahoo TICKR, ...). Its heart rate is shown on the workout screen and saved
+  with the ride; without a strap the app uses the heart rate the trainer reports, if any. The reading shows
+  `--` when the strap loses skin contact or stops sending.
 - **Simulation mode:** generates realistic power, cadence, heart rate and speed so you can use the whole
-  app without hardware. Simulated rides are clearly marked as such.
+  app without hardware. Simulated rides are clearly marked as such. A connected heart rate strap keeps
+  working in simulation mode, so you can test with your real heart rate.
 
 ### Limitations
 
-- **Zwift Click:** the app can pair with it, but button presses are not handled yet.
 - **`.zwo` import:** repeated interval sets (`<IntervalsT>`) are not supported yet. The designer saves
   interval sets as separate blocks instead.
 
@@ -55,7 +59,8 @@ zwift/
 │   │   ├── loop.py         # Shared background asyncio loop for all Bluetooth work
 │   │   ├── scanner.py      # BLE device discovery
 │   │   ├── trainer.py      # D500 control: FTMS ERG + power/cadence/speed telemetry, simulation
-│   │   └── click.py        # Zwift Click connection
+│   │   ├── click.py        # Zwift Click connection and button presses
+│   │   └── heart_rate.py   # Bluetooth heart rate strap (Heart Rate Service)
 │   ├── workout/
 │   │   ├── model.py        # Workout and block data classes
 │   │   ├── engine.py       # Workout timer, target power and cadence
@@ -110,8 +115,13 @@ conda run -n zwift-env python main.py
 ```
 
 1. **Pair devices:** on the home screen press **Pair devices**, turn off simulation mode, press **Scan**,
-   and connect the trainer (and optionally the Zwift Click). Leave simulation mode on to try the app
-   without hardware.
+   and connect the trainer (and optionally the Zwift Click and a heart rate strap). Leave simulation mode
+   on to try the app without hardware.
+
+   **Heart rate strap tips:** a Garmin strap only starts broadcasting once it detects a heartbeat, so put it
+   on and moisten the electrodes before scanning. It shows up as e.g. `HRM-Dual:123456`. If it is already
+   connected over Bluetooth to a watch, phone or other app, it may not appear; an ANT+ connection to a
+   watch is fine.
 2. **Set your FTP** on the home screen. All targets and zones scale with it.
 3. **Pick a workout:** use the built-in one, **Import .zwo**, or **Design** your own.
 4. **Start workout.** When it finishes, or you press **End ride**, the ride summary opens.

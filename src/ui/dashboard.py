@@ -5,12 +5,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
-from typing import Callable
+from typing import Callable, Optional
 from src.workout.engine import WorkoutEngine, cadence_status
 from src.workout.recorder import RideRecording
 from src.workout.physics import DEFAULT_RIDER_KG, flat_road_speed
 from src.ble.trainer import D500Trainer
 from src.ble.click import B, MINUS, PLUS, Y
+from src.ble.heart_rate import HeartRateMonitor
 from src.ble import loop as ble_loop
 from src.ui import theme as t
 
@@ -19,10 +20,12 @@ END_CONFIRM_MS = 3000
 
 class DashboardView(ctk.CTkFrame):
     def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback,
-                 on_finish: Callable[[RideRecording], None], rider_kg: float = DEFAULT_RIDER_KG):
+                 on_finish: Callable[[RideRecording], None], rider_kg: float = DEFAULT_RIDER_KG,
+                 hrm: Optional[HeartRateMonitor] = None):
         super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.engine = engine
         self.trainer = trainer
+        self.hrm = hrm
         self.on_back_callback = on_back_callback
         self.on_finish = on_finish
         self.rider_kg = rider_kg
@@ -366,13 +369,14 @@ class DashboardView(ctk.CTkFrame):
         # Speed is virtual (flat road from power), not the trainer's wheel speed, which
         # in ERG mode follows gear and cadence rather than effort.
         speed = flat_road_speed(self.trainer.power, self.rider_kg)
-        self.update_telemetry(self.trainer.power, self.trainer.cadence, speed, self.trainer.heart_rate)
+        hr = self.heart_rate()
+        self.update_telemetry(self.trainer.power, self.trainer.cadence, speed, hr)
 
         if self.engine.is_running and not self.engine.is_paused:
             self.power_trace.append((self.engine.current_time, self.trainer.power))
             # The engine has already advanced; the second just ridden is current_time - 1.
             idx = self.engine.current_segment_index(at=self.engine.current_time - 1)
-            self.recording.add_sample(self.trainer.power, self.trainer.cadence, self.trainer.heart_rate,
+            self.recording.add_sample(self.trainer.power, self.trainer.cadence, hr,
                                       speed,
                                       block=idx if idx is not None else len(self.engine.workout.segments) - 1)
 
@@ -381,6 +385,12 @@ class DashboardView(ctk.CTkFrame):
                                                                      and not self.finished else ""))
 
         self.refresh()
+
+    def heart_rate(self) -> int:
+        """bpm from the chest strap when one is connected, else from the trainer (or simulation)."""
+        if self.hrm is not None and self.hrm.is_connected:
+            return self.hrm.heart_rate
+        return self.trainer.heart_rate
 
     def end_ride(self):
         """Stop the session and hand the recording to the summary screen."""

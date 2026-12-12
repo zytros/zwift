@@ -8,6 +8,7 @@ from src.workout.engine import WorkoutEngine
 from src.workout.physics import DEFAULT_RIDER_KG
 from src.ble.trainer import D500Trainer
 from src.ble.click import A, DOWN, LEFT, RIGHT, UP, ZwiftControllers
+from src.ble.heart_rate import HeartRateMonitor
 from src.ble import loop as ble_loop
 from src.ui.dashboard import DashboardView
 from src.ui.connection import ConnectionView
@@ -38,6 +39,7 @@ class ZwiftTrainerApp(ctk.CTk):
         self.rider_kg = DEFAULT_RIDER_KG
         self.trainer = D500Trainer("D500-Trainer", simulation_mode=True)
         self.click = ZwiftControllers(simulation_mode=True)
+        self.hrm = HeartRateMonitor()
         
         self.current_workout: Workout = self.get_default_workout()
         self.engine: WorkoutEngine = WorkoutEngine(self.current_workout, ftp=self.ftp)
@@ -158,7 +160,8 @@ class ZwiftTrainerApp(ctk.CTk):
         t.eyebrow(devices, "Devices").pack(anchor="w", padx=22, pady=(18, 0))
         ctk.CTkLabel(devices, text="Your equipment", font=t.font(16, "bold"), text_color=t.TEXT
                      ).pack(anchor="w", padx=22)
-        for label, dev in (("Van Rysel D500", self.trainer), ("Zwift Click", self.click)):
+        for label, dev in (("Van Rysel D500", self.trainer), ("Zwift Click", self.click),
+                           ("Heart rate monitor", self.hrm)):
             row = ctk.CTkFrame(devices, fg_color=t.SURFACE_2, corner_radius=12)
             row.pack(fill="x", padx=22, pady=(12, 0))
             ctk.CTkLabel(row, text=label, font=t.font(14, "bold"), text_color=t.TEXT).pack(side="left", padx=14, pady=12)
@@ -234,7 +237,7 @@ class ZwiftTrainerApp(ctk.CTk):
 
     def show_dashboard(self):
         self.clear_view()
-        self.current_view = DashboardView(self, self.engine, self.trainer, self.show_home_view,
+        self.current_view = DashboardView(self, self.engine, self.trainer, self.show_home_view, hrm=self.hrm,
                                           on_finish=self.show_summary, rider_kg=self.rider_kg)
         self.current_view.pack(fill="both", expand=True)
 
@@ -253,7 +256,7 @@ class ZwiftTrainerApp(ctk.CTk):
 
     def show_connection_view(self):
         self.clear_view()
-        self.current_view = ConnectionView(self, self.trainer, self.click, self.show_home_view)
+        self.current_view = ConnectionView(self, self.trainer, self.click, self.hrm, self.show_home_view)
         self.current_view.pack(fill="both", expand=True)
 
     def app_tick(self):
@@ -280,5 +283,6 @@ class ZwiftTrainerApp(ctk.CTk):
         async def disconnect_all():
             await self.trainer.disconnect()
             await self.click.disconnect()
+            await self.hrm.disconnect()
         ble_loop.shutdown(cleanup=disconnect_all())
         self.destroy()
