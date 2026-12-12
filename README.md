@@ -19,6 +19,9 @@ companion.
     ±5 rpm, amber otherwise, with ↑/↓ telling you which way to go.
   - Zone-coloured workout profile with your live power trace and progress marker.
   - Start/pause, skip interval, end ride.
+  - Speed is virtual: the speed your power would give you on a flat road with no wind, worked out from
+    your power and weight. The trainer's own wheel speed is not used, because in ERG mode it follows your
+    gear and cadence, not your effort.
 - **Workout designer:**
   - Build a workout from warmup, steady, ramp, interval-set and cooldown blocks.
   - Edit duration, power (% FTP, with watts and zone shown), target cadence and an on-screen message per block.
@@ -33,6 +36,8 @@ companion.
   the ride, ready to add as a photo to the Strava activity.
 - **Strava upload:** upload the ride as an indoor activity from the summary screen (see below).
 - **Bluetooth pairing:** scan for and connect the trainer, the Zwift Click and a heart rate monitor.
+- **Zwift Click controls:** control the whole app from the handlebars (see
+  [Zwift Click controls](#zwift-click-controls)). Works with the Zwift Click v1 and v2.
 - **Heart rate monitor:** any chest strap using the standard Bluetooth Heart Rate profile (Garmin HRM-Dual,
   HRM-Pro, HRM-Fit, Polar H9/H10, Wahoo TICKR, ...). Its heart rate is shown on the workout screen and saved
   with the ride; without a strap the app uses the heart rate the trainer reports, if any. The reading shows
@@ -68,6 +73,7 @@ zwift/
 │   │   ├── engine.py       # Workout timer, target power and cadence
 │   │   ├── parser.py       # .zwo import and export
 │   │   ├── designer.py     # Designer helpers: block presets, interval sets, TSS estimate
+│   │   ├── physics.py      # Virtual flat-road speed from power and rider weight
 │   │   └── recorder.py     # Ride recording, stats and .tcx export
 │   ├── strava/
 │   │   └── client.py       # Strava login (OAuth), token refresh and upload
@@ -80,7 +86,8 @@ zwift/
 │       ├── connection.py   # Bluetooth pairing screen
 │       ├── profile.py      # Zone-coloured workout profile widget
 │       ├── ride_chart.py   # Ride chart (target zones + actual power) and its .png image
-│       ├── files.py        # Show a file in the system file manager
+│       ├── focus.py        # Click navigation: arrows move a highlight between buttons, A presses
+│       ├── files.py        # Show a file in the system file manager or open it
 │       └── background.py   # Runs blocking work (network) off the UI thread
 └── tests/                  # pytest suite
 ```
@@ -121,13 +128,31 @@ conda run -n zwift-env python main.py
    and connect the trainer (and optionally the Zwift Click and a heart rate strap). Leave simulation mode
    on to try the app without hardware.
 
+   **Zwift Click v2:** the two pucks are separate Bluetooth devices. Connect both: they show up as two
+   controllers in the list. Press a button on a puck to wake it if it doesn't appear.
+
    **Heart rate strap tips:** a Garmin strap only starts broadcasting once it detects a heartbeat, so put it
    on and moisten the electrodes before scanning. It shows up as e.g. `HRM-Dual:123456`. If it is already
    connected over Bluetooth to a watch, phone or other app, it may not appear; an ANT+ connection to a
    watch is fine.
-2. **Set your FTP** on the home screen. All targets and zones scale with it.
+2. **Set your FTP and weight** on the home screen and press **Save**. All targets and zones scale with
+   FTP; weight is used for the virtual speed and distance.
 3. **Pick a workout:** use the built-in one, **Import .zwo**, or **Design** your own.
 4. **Start workout.** When it finishes, or you press **End ride**, the ride summary opens.
+
+### Zwift Click controls
+
+The Click works like a console controller on every screen:
+
+| Button | What it does |
+| --- | --- |
+| Arrows | Move the highlight between the buttons on screen |
+| A | Press the highlighted button |
+| B | Go back (pairing, designer, ride summary). During a ride, press B twice within 3 seconds to end the ride |
+| Plus / Minus | During a ride, raise or lower the intensity by 5% |
+| Y | During a ride, skip to the next interval |
+
+On the Click v1, which only has plus and minus, those two buttons change the intensity.
 
 ---
 
