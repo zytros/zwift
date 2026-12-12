@@ -3,6 +3,7 @@ from typing import Callable
 from src.ble.scanner import BLEScanner
 from src.ble.trainer import D500Trainer
 from src.ble.click import B, ZwiftControllers
+from src.ble.heart_rate import HeartRateMonitor
 from src.ble.loop import run_in_ui
 from src.ui import theme as t
 
@@ -16,11 +17,17 @@ def _signal_bars(rssi: int) -> str:
     return "▂▄▆█"[:level].ljust(4, "·")
 
 
+def _is_relevant(d: dict) -> bool:
+    return d["is_trainer"] or d["is_click"] or d["is_hrm"]
+
+
 class ConnectionView(ctk.CTkFrame):
-    def __init__(self, master, trainer: D500Trainer, click: ZwiftControllers, on_back_callback: Callable[[], None]):
+    def __init__(self, master, trainer: D500Trainer, click: ZwiftControllers, hrm: HeartRateMonitor,
+                 on_back_callback: Callable[[], None]):
         super().__init__(master, fg_color=t.BG, corner_radius=0)
         self.trainer = trainer
         self.click = click
+        self.hrm = hrm
         self.on_back_callback = on_back_callback
         self._connect_buttons: dict = {}  # address -> Connect button of that device's row
         self._connecting: set = set()     # addresses with a connection attempt in progress
@@ -36,19 +43,20 @@ class ConnectionView(ctk.CTkFrame):
         titles = ctk.CTkFrame(bar, fg_color="transparent")
         titles.pack(side="left", padx=18)
         ctk.CTkLabel(titles, text="Pair devices", font=t.font(22, "bold"), text_color=t.TEXT).pack(anchor="w")
-        ctk.CTkLabel(titles, text="Connect your smart trainer and controller over Bluetooth",
+        ctk.CTkLabel(titles, text="Connect your smart trainer, controller and heart rate monitor over Bluetooth",
                      font=t.font(12), text_color=t.TEXT_MUTED).pack(anchor="w")
 
         # Device status + simulation switch
         status_row = ctk.CTkFrame(self, fg_color="transparent")
         status_row.grid(row=1, column=0, sticky="ew", padx=32, pady=6)
-        status_row.grid_columnconfigure((0, 1, 2), weight=1, uniform="st")
+        status_row.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="st")
 
         self.trainer_card = self._device_status_card(status_row, "Smart trainer", 0)
         self.click_card = self._device_status_card(status_row, "Controller", 1)
+        self.hrm_card = self._device_status_card(status_row, "Heart rate", 2)
 
         sim = t.card(status_row)
-        sim.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+        sim.grid(row=0, column=3, sticky="nsew", padx=(8, 0))
         t.eyebrow(sim, "Simulation mode").pack(anchor="w", padx=18, pady=(14, 2))
         ctk.CTkLabel(sim, text="Ride without hardware using generated data",
                      font=t.font(12), text_color=t.TEXT_MUTED).pack(anchor="w", padx=18)
@@ -72,7 +80,7 @@ class ConnectionView(ctk.CTkFrame):
 
         self.device_list_frame = ctk.CTkScrollableFrame(devices_card, fg_color="transparent", corner_radius=0)
         self.device_list_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 8))
-        self._empty_state("Press Scan to look for your trainer and controller.")
+        self._empty_state("Press Scan to look for your trainer, controller and heart rate monitor.")
 
         self.status_lbl = ctk.CTkLabel(devices_card, text="", font=t.font(12), text_color=t.TEXT_MUTED)
         self.status_lbl.grid(row=2, column=0, sticky="w", padx=20, pady=(0, 14))
@@ -117,10 +125,13 @@ class ConnectionView(ctk.CTkFrame):
     def refresh_device_status(self):
         self._set_status_card(self.trainer_card, self.trainer, "Trainer")
         self._set_status_card(self.click_card, self.click, "Controller")
+        self._set_status_card(self.hrm_card, self.hrm, "Heart rate")
         self._refresh_connect_buttons()
 
     def _is_connected(self, address: str) -> bool:
         if self.trainer.address == address and not self.trainer.simulation_mode and self.trainer.is_connected:
+            return True
+        if self.hrm.address == address and self.hrm.is_connected:
             return True
         device = self.click.devices.get(address)
         return device is not None and not self.click.simulation_mode and device.is_connected
@@ -183,18 +194,19 @@ class ConnectionView(ctk.CTkFrame):
         self._connect_buttons.clear()
         self.status_lbl.configure(text=f"Found {len(devices)} devices.")
 
-        # Trainers and controllers first, then by signal strength.
-        devices = sorted(devices, key=lambda d: (not (d["is_trainer"] or d["is_click"]), -d["rssi"]))
+        # Trainers, controllers and heart rate monitors first, then by signal strength.
+        devices = sorted(devices, key=lambda d: (not _is_relevant(d), -d["rssi"]))
         for d in devices:
             self._device_row(d)
 
     def _device_row(self, d: dict):
-        relevant = d["is_trainer"] or d["is_click"]
+        relevant = _is_relevant(d)
         row = ctk.CTkFrame(self.device_list_frame, fg_color=t.SURFACE_2 if relevant else "transparent",
                            corner_radius=12)
         row.pack(fill="x", padx=8, pady=3)
 
-        kind = "Trainer" if d["is_trainer"] else "Controller" if d["is_click"] else ""
+        kind = ("Trainer" if d["is_trainer"] else "Controller" if d["is_click"]
+                else "Heart rate monitor" if d["is_hrm"] else "")
         info = ctk.CTkFrame(row, fg_color="transparent")
         info.pack(side="left", padx=14, pady=8)
         ctk.CTkLabel(info, text=d["name"], font=t.font(14, "bold"),
@@ -203,7 +215,8 @@ class ConnectionView(ctk.CTkFrame):
         ctk.CTkLabel(info, text=sub, font=t.font(11), text_color=t.TEXT_DIM).pack(anchor="w")
 
         if relevant:
-            connect = self.connect_trainer if d["is_trainer"] else self.connect_click
+            connect = (self.connect_trainer if d["is_trainer"] else self.connect_click if d["is_click"]
+                       else self.connect_hrm)
             btn = t.button(row, "Connect", lambda a=d["address"]: connect(a), kind="primary",
                            width=120, height=32, font=t.font(13, "bold"))
             btn.pack(side="right", padx=12)
@@ -253,4 +266,23 @@ class ConnectionView(ctk.CTkFrame):
             self.refresh_device_status()
 
         run_in_ui(self, self.click.connect(address), done, error)
+        self.refresh_device_status()
+
+    def connect_hrm(self, address: str):
+        self.status_lbl.configure(text=f"Connecting to heart rate monitor ({address})…")
+        self._connecting.add(address)
+
+        def done(ok):
+            self._connecting.discard(address)
+            self.status_lbl.configure(
+                text="Heart rate monitor connected." if ok
+                else "Could not connect to the heart rate monitor. Is the strap on and damp?")
+            self.refresh_device_status()
+
+        def error(e):
+            self._connecting.discard(address)
+            self.status_lbl.configure(text=f"Heart rate monitor connection error: {e}")
+            self.refresh_device_status()
+
+        run_in_ui(self, self.hrm.connect(address), done, error)
         self.refresh_device_status()
