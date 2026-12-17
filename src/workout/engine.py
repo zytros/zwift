@@ -56,10 +56,18 @@ class WorkoutEngine:
         seg, _, _ = self.get_current_segment_and_time()
         return seg.cadence if seg else None
 
+    @property
+    def is_overtime(self) -> bool:
+        """The planned workout is done and the rider keeps riding (until they end the ride)."""
+        return self.total_duration > 0 and self.current_time >= self.total_duration
+
     def get_target_power(self) -> int:
         seg, seg_elapsed, _ = self.get_current_segment_and_time()
         if not seg:
-            return int(0.5 * self.ftp)
+            # Past the end: hold where the workout finished (e.g. the end of the cool-down).
+            last = self.workout.segments[-1] if self.workout.segments else None
+            power_fraction = last.power_high if last else 0.5
+            return int(power_fraction * self.ftp * self.intensity_bias)
         
         # Handle ramp if power_low != power_high
         if seg.duration > 0 and seg.power_low != seg.power_high:
@@ -71,19 +79,21 @@ class WorkoutEngine:
         return int(power_fraction * self.ftp * self.intensity_bias)
 
     def tick(self) -> Optional[int]:
-        """Advances workout by 1 second. Returns current target power or None if finished."""
+        """Advances the ride by 1 second. Returns the current target power, or None when not running.
+
+        The ride doesn't stop when the planned workout ends: time keeps counting and the
+        target holds at the workout's final power until the rider ends the ride.
+        """
         if not self.is_running or self.is_paused:
             return None
 
-        if self.current_time >= self.total_duration:
-            self.is_running = False
-            if self.on_workout_complete:
-                self.on_workout_complete()
-            return None
-
+        was_overtime = self.is_overtime
         prev_seg, _, _ = self.get_current_segment_and_time()
         self.current_time += 1
         curr_seg, _, _ = self.get_current_segment_and_time()
+
+        if self.is_overtime and not was_overtime and self.on_workout_complete:
+            self.on_workout_complete()
 
         if prev_seg != curr_seg and curr_seg and self.on_segment_change:
             self.on_segment_change(curr_seg, self.current_time)

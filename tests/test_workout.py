@@ -80,3 +80,24 @@ def test_current_segment_index_distinguishes_identical_blocks():
     assert engine.current_segment_index() == 1
     assert engine.current_segment_index(at=59) == 0
     assert engine.current_segment_index(at=120) is None
+
+
+def test_ride_continues_after_workout_ends():
+    w = Workout(name="Short", segments=[WorkoutSegment("Ramp down", 3, 0.6, power_high=0.4)])
+    engine = WorkoutEngine(w, ftp=200)
+    completed = []
+    engine.on_workout_complete = lambda: completed.append(engine.current_time)
+    engine.is_running = True
+
+    for _ in range(3):
+        engine.tick()
+    assert engine.is_overtime and completed == [3]
+
+    # Keeps running and counting, holding the workout's final power, until the ride is ended.
+    for _ in range(5):
+        assert engine.tick() == int(0.4 * 200)
+    assert engine.is_running and engine.current_time == 8
+    assert completed == [3]  # fired once
+
+    engine.adjust_intensity(0.05)
+    assert engine.get_target_power() == int(0.4 * 200 * 1.05)
