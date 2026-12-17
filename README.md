@@ -138,7 +138,8 @@ conda run -n zwift-env python main.py
 2. **Set your FTP and weight** on the home screen and press **Save**. All targets and zones scale with
    FTP; weight is used for the virtual speed and distance.
 3. **Pick a workout:** use the built-in one, **Import .zwo**, or **Design** your own.
-4. **Start workout.** When it finishes, or you press **End ride**, the ride summary opens.
+4. **Start workout.** When the planned workout finishes you can keep riding (the target holds at the
+   workout's final power, and the extra time is its own lap). Press **End ride** to stop and open the ride summary.
 
 ### Zwift Click controls
 
@@ -158,8 +159,8 @@ On the Click v1, which only has plus and minus, those two buttons change the int
 
 ## Recording Rides & Strava
 
-Every ride is recorded once per second (power, cadence, heart rate, speed). When the workout finishes,
-or you press **End ride** or leave mid-ride, the ride is saved automatically as a `.tcx` file in
+Every ride is recorded once per second (power, cadence, heart rate, speed), including any riding after
+the workout finishes. When you press **End ride** or leave mid-ride, the ride is saved automatically as a `.tcx` file in
 `~/.local/share/d500-trainer/rides/` and the summary screen opens. A chart image of the ride (`.png`, same
 name) is saved next to it. From there you can **Open folder** (shows the file in your file manager, e.g. to
 upload it to Strava or another service by hand), **Open image**, save a copy elsewhere, or delete the ride

@@ -33,7 +33,6 @@ class DashboardView(ctk.CTkFrame):
         self._ended = False
         self._end_armed = False  # B pressed once; a second press within END_CONFIRM_MS ends the ride
         self.power_trace: list[tuple[int, int]] = []  # (workout second, watts)
-        self.finished = False
 
         self.grid_columnconfigure(0, weight=1)
         # The two tile rows and the chart split the spare height equally.
@@ -218,6 +217,8 @@ class DashboardView(ctk.CTkFrame):
 
     def _update_chart_progress(self):
         now = self.engine.current_time
+        # Riding on past the plan: stretch the x-axis so the cursor and trace stay in view.
+        self.ax.set_xlim(0, max(1, self.engine.total_duration, now))
         self._cursor.set_xdata([now, now])
         if hasattr(self._done_span, "set_width"):  # matplotlib >= 3.9 returns a Rectangle
             self._done_span.set_width(now)
@@ -230,8 +231,6 @@ class DashboardView(ctk.CTkFrame):
 
     # --- Actions --------------------------------------------------------------------
     def toggle_start_pause(self):
-        if self.finished:
-            return
         if not self.engine.is_running:
             self.engine.is_running = True
             self.engine.is_paused = False
@@ -240,10 +239,7 @@ class DashboardView(ctk.CTkFrame):
         self._refresh_start_button()
 
     def _refresh_start_button(self):
-        if self.finished:
-            self.start_btn.configure(text="Finished", state="disabled", fg_color=t.SURFACE_2,
-                                     text_color_disabled=t.TEXT_MUTED)
-        elif self.engine.is_running and not self.engine.is_paused:
+        if self.engine.is_running and not self.engine.is_paused:
             self.start_btn.configure(text="Pause", fg_color=t.WARNING, hover_color=t.WARNING_HOVER)
         else:
             label = "Resume" if self.engine.is_running else "Start"
@@ -315,8 +311,11 @@ class DashboardView(ctk.CTkFrame):
         """Redraw everything derived from engine state (time, interval, chart)."""
         e = self.engine
         self.time_lbl.configure(text=t.fmt_time(e.current_time))
-        self.total_lbl.configure(text=f"/ {t.fmt_time(e.total_duration)}  ·  "
-                                      f"{t.fmt_time(e.total_duration - e.current_time)} left")
+        if e.is_overtime:
+            extra = f"+{t.fmt_time(e.current_time - e.total_duration)} extra"
+        else:
+            extra = f"{t.fmt_time(e.total_duration - e.current_time)} left"
+        self.total_lbl.configure(text=f"/ {t.fmt_time(e.total_duration)}  ·  {extra}")
 
         seg, seg_elapsed, seg_rem = e.get_current_segment_and_time()
         if seg:
@@ -334,10 +333,13 @@ class DashboardView(ctk.CTkFrame):
             else:
                 self.next_lbl.configure(text="Last interval")
         else:
-            self.seg_name_lbl.configure(text="Workout complete")
-            self.seg_rem_lbl.configure(text="00:00")
+            # Workout done: the ride carries on until End ride is pressed.
+            self.seg_name_lbl.configure(text="Workout complete · free ride")
+            self.seg_rem_lbl.configure(text=f"+{t.fmt_time(max(0, e.current_time - e.total_duration))}")
             self.seg_progress.set(1)
-            self.next_lbl.configure(text="Nice work!")
+            self.seg_progress.configure(progress_color=t.zone_for(e.get_target_power() / e.ftp
+                                                                  if e.ftp else 0)[2])
+            self.next_lbl.configure(text="End ride when done")
 
         if self.power_trace:
             avg = round(sum(p for _, p in self.power_trace) / len(self.power_trace))
@@ -360,13 +362,6 @@ class DashboardView(ctk.CTkFrame):
             if target is not None:
                 ble_loop.submit(self.trainer.set_target_power(target))
 
-        if not self.finished and self.engine.current_time >= self.engine.total_duration > 0 \
-                and not self.engine.is_running:
-            self.finished = True
-            self._refresh_start_button()
-            # Let the "complete" state show for a moment, then open the ride summary.
-            self.after(1500, self.end_ride)
-
         self.trainer.update_simulation(self.engine.is_running, self.engine.is_paused)
         # Speed is virtual (flat road from power), not the trainer's wheel speed, which
         # in ERG mode follows gear and cadence rather than effort.
@@ -380,11 +375,11 @@ class DashboardView(ctk.CTkFrame):
             idx = self.engine.current_segment_index(at=self.engine.current_time - 1)
             self.recording.add_sample(self.trainer.power, self.trainer.cadence, hr,
                                       speed, target=ridden_target,
-                                      block=idx if idx is not None else len(self.engine.workout.segments) - 1)
+                                      # Riding on after the workout is its own lap.
+                                      block=idx if idx is not None else len(self.engine.workout.segments))
 
-        recording_now = self.engine.is_running and not self.engine.is_paused and not self.finished
-        self.rec_lbl.configure(text="●  REC" if recording_now else ("Paused" if self.recording.samples
-                                                                     and not self.finished else ""))
+        recording_now = self.engine.is_running and not self.engine.is_paused
+        self.rec_lbl.configure(text="●  REC" if recording_now else ("Paused" if self.recording.samples else ""))
 
         self.refresh()
 
