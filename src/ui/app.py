@@ -21,6 +21,7 @@ from src.ui.summary import SummaryView
 from src.ui.ride_chart import save_ride_image
 from src.workout.recorder import RideRecording, rides_dir
 from src.strava.client import StravaClient
+from src.system.keep_awake import KeepAwake
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -52,6 +53,9 @@ class ZwiftTrainerApp(ctk.CTk):
         self.designer_draft: Optional[Workout] = None
         self.library_minutes = 30  # the length the library last showed
         self.strava = StravaClient()
+        # Rides outlast the desktop's idle timeout: keep the screen on.
+        self.keep_awake = KeepAwake()
+        self.keep_awake.start()
         self.show_home_view()
 
         # Start timer tick loop (every 1000ms)
@@ -310,5 +314,7 @@ class ZwiftTrainerApp(ctk.CTk):
             await self.trainer.disconnect()
             await self.click.disconnect()
             await self.hrm.disconnect()
+            await self.keep_awake.release_async()
         ble_loop.shutdown(cleanup=disconnect_all())
+        self.keep_awake.release()
         self.destroy()
