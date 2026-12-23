@@ -16,10 +16,12 @@ from src.ui import theme as t
 from src.ui.profile import ProfileStrip
 from src.ui.focus import FocusNavigator
 from src.ui.designer import DesignerView
+from src.ui.library import LibraryView
 from src.ui.summary import SummaryView
 from src.ui.ride_chart import save_ride_image
 from src.workout.recorder import RideRecording, rides_dir
 from src.strava.client import StravaClient
+from src.system.keep_awake import KeepAwake
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -49,7 +51,11 @@ class ZwiftTrainerApp(ctk.CTk):
         self.home_view = None
         self.focus = FocusNavigator()
         self.designer_draft: Optional[Workout] = None
+        self.library_minutes = 30  # the length the library last showed
         self.strava = StravaClient()
+        # Rides outlast the desktop's idle timeout: keep the screen on.
+        self.keep_awake = KeepAwake()
+        self.keep_awake.start()
         self.show_home_view()
 
         # Start timer tick loop (every 1000ms)
@@ -103,6 +109,7 @@ class ZwiftTrainerApp(ctk.CTk):
 
         actions = ctk.CTkFrame(workout_card, fg_color="transparent")
         actions.grid(row=0, column=1, rowspan=3, sticky="e", padx=22, pady=(18, 0))
+        t.button(actions, "Library", self.show_library, kind="ghost", width=110, height=46).pack(side="left", padx=(0, 10))
         t.button(actions, "Import .zwo", self.import_zwo, kind="ghost", width=130, height=46).pack(side="left", padx=(0, 10))
         t.button(actions, "Design", self.show_designer, kind="ghost", width=110, height=46).pack(side="left", padx=(0, 10))
         view.default_focus = t.button(actions, "Start workout", self.show_dashboard, kind="success",
@@ -218,6 +225,22 @@ class ZwiftTrainerApp(ctk.CTk):
             print(f"Error loading ZWO: {e}")
         self.show_home_view()
 
+    def show_library(self):
+        self.clear_view()
+        self.current_view = LibraryView(self, self.ftp, on_select=self.use_library_workout,
+                                        on_back=self.leave_library, minutes=self.library_minutes)
+        self.current_view.pack(fill="both", expand=True)
+
+    def leave_library(self):
+        self.library_minutes = self.current_view.minutes
+        self.show_home_view()
+
+    def use_library_workout(self, workout: Workout):
+        self.library_minutes = self.current_view.minutes
+        self.current_workout = workout
+        self.engine = WorkoutEngine(workout, ftp=self.ftp)
+        self.show_home_view()
+
     def show_designer(self):
         # Reopen an unfinished design if there is one, else edit a copy of the current workout.
         workout = self.designer_draft or copy.deepcopy(self.current_workout)
@@ -291,5 +314,7 @@ class ZwiftTrainerApp(ctk.CTk):
             await self.trainer.disconnect()
             await self.click.disconnect()
             await self.hrm.disconnect()
+            await self.keep_awake.release_async()
         ble_loop.shutdown(cleanup=disconnect_all())
+        self.keep_awake.release()
         self.destroy()
