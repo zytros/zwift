@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>D500 Remote</title>
+<style>
+  :root {
+    --bg: #0b0d12; --surface: #141821; --surface-2: #1c212c; --border: #262c38;
+    --text: #f2f4f8; --muted: #8a93a6; --dim: #5b6475;
+    --accent: #00c2ff; --success: #22c55e; --warning: #f59e0b; --danger: #ef4444; --hr: #ff4d6d;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: Inter, "Segoe UI", Roboto, system-ui, sans-serif;
+    padding: max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+    min-height: 100dvh; display: flex; flex-direction: column; gap: 10px;
+    user-select: none; -webkit-user-select: none;
+  }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; }
+  .num { font-variant-numeric: tabular-nums; font-weight: 800; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  header .title { font-size: 17px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; flex: none;
+          background: var(--surface-2); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+  .pill::before { content: "●"; color: var(--pill, var(--dim)); }
+
+  .clock { display: flex; align-items: baseline; gap: 8px; }
+  .clock .num { font-size: 30px; }
+  .clock .total { color: var(--muted); font-size: 14px; font-weight: 700; }
+
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tile .num { font-size: 48px; line-height: 1.05; }
+  .tile .unit { color: var(--muted); font-size: 16px; font-weight: 700; margin-left: 4px; }
+  .tile .sub { color: var(--muted); font-size: 13px; font-weight: 700; margin-top: 2px; min-height: 1.2em; }
+  .small .num { font-size: 30px; }
+
+  .interval .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .interval .name { font-size: 16px; font-weight: 800; }
+  .interval .num { font-size: 40px; }
+  .bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin: 8px 0 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .9s linear; }
+  .interval .next { color: var(--muted); font-size: 14px; font-weight: 700; }
+
+  button {
+    font: inherit; font-weight: 800; color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 16px; min-height: 64px; font-size: 18px;
+    touch-action: manipulation; cursor: pointer;
+  }
+  button:active { transform: scale(.97); filter: brightness(1.25); }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .wide { grid-column: 1 / -1; }
+  #startPause { min-height: 84px; font-size: 24px; background: var(--success); color: #04150a; border: none; }
+  #startPause.pause { background: var(--warning); color: #1a1204; }
+  #end { color: var(--danger); background: transparent; }
+  #end.armed { background: var(--danger); color: #fff; border: none; }
+  .intensity { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  .intensity .mid { text-align: center; min-width: 76px; }
+  .intensity .mid .num { font-size: 24px; }
+  .intensity button { font-size: 28px; }
+
+  .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 360px; width: 100%; margin: 0 auto; }
+  .dpad button { aspect-ratio: 1.25; font-size: 26px; }
+  .dpad .ok { background: var(--accent); color: #04121a; border: none; }
+  .screen-note { text-align: center; color: var(--muted); font-size: 14px; }
+  .screen-note b { color: var(--text); }
+  details summary { color: var(--muted); font-weight: 700; font-size: 14px; padding: 8px 2px; list-style: none; text-align: center; }
+  details summary::-webkit-details-marker { display: none; }
+  details[open] summary { margin-bottom: 8px; }
+
+  #offline { display: none; background: var(--danger); color: #fff; border-radius: 12px; padding: 10px 12px;
+             font-weight: 700; font-size: 14px; text-align: center; }
+  body.offline #offline { display: block; }
+  body.offline main { opacity: .45; }
+  main, .stack { display: flex; flex-direction: column; gap: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="offline">Can't reach the trainer app. Is it running, and is this phone on the same Wi-Fi?</div>
+<main>
+  <div class="card screen-note" id="loading">Connecting to the trainer app…</div>
+
+  <!-- Ride screen -->
+  <section id="ride" hidden>
+    <div class="stack">
+      <header>
+        <div class="title" id="workout">Workout</div>
+        <span class="pill" id="status">Ready</span>
+      </header>
+      <div class="clock"><span class="num" id="elapsed">00:00</span><span class="total" id="total"></span></div>
+
+      <div class="tiles">
+        <div class="card tile">
+          <div class="eyebrow">Power</div>
+          <div><span class="num" id="power">--</span><span class="unit">W</span></div>
+          <div class="sub" id="powerSub"></div>
+        </div>
+        <div class="card tile">
+          <div class="eyebrow">Target · ERG</div>
+          <div><span class="num" id="target">--</span><span class="unit">W</span></div>
+          <div class="sub" id="targetSub"></div>
+        </div>
+      </div>
+
+      <div class="card interval">
+        <div class="row"><span class="name" id="segName"></span><span class="num" id="segLeft">--:--</span></div>
+        <div class="bar"><div id="segBar"></div></div>
+        <div class="next" id="next"></div>
+      </div>
+
+      <div class="tiles">
+        <div class="card tile small">
+          <div class="eyebrow">Cadence</div>
+          <div><span class="num" id="cadence">--</span><span class="unit">rpm</span></div>
+          <div class="sub" id="cadenceSub"></div>
+        </div>
+        <div class="card tile small">
+          <div class="eyebrow">Heart rate</div>
+          <div><span class="num" id="hr" style="color: var(--hr)">--</span><span class="unit">bpm</span></div>
+          <div class="sub"></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="wide" id="startPause" data-cmd="start_pause">Start</button>
+        <div class="intensity wide card" style="padding: 8px">
+          <button data-cmd="minus" aria-label="Intensity down 5%">−</button>
+          <div class="mid"><div class="eyebrow">Intensity</div><div class="num" id="intensity">100%</div></div>
+          <button data-cmd="plus" aria-label="Intensity up 5%">+</button>
+        </div>
+        <button data-cmd="skip">Skip interval →</button>
+        <button id="end">End ride</button>
+      </div>
+
+      <details>
+        <summary>Navigate the screen ▾</summary>
+        <div class="dpad" data-dpad></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- Any other screen: Zwift Click style navigation -->
+  <section id="nav" hidden>
+    <div class="stack">
+      <header>
+        <div class="title">D500 Remote</div>
+        <span class="pill" style="--pill: var(--success)">Connected</span>
+      </header>
+      <div class="card screen-note">On the computer: <b id="screenName">Home</b><br>
+        Arrows move the highlight, OK presses it.</div>
+      <div class="dpad" data-dpad></div>
+    </div>
+  </section>
+</main>
+
+<template id="dpadTemplate">
+  <span></span><button data-cmd="up" aria-label="Up">▲</button><span></span>
+  <button data-cmd="left" aria-label="Left">◀</button><button class="ok" data-cmd="ok">OK</button><button data-cmd="right" aria-label="Right">▶</button>
+  <span></span><button data-cmd="down" aria-label="Down">▼</button><span></span>
+</template>
+
+<script>
+  const token = new URLSearchParams(location.search).get("t") || "";
+  const q = "?t=" + encodeURIComponent(token);
+  const $ = (id) => document.getElementById(id);
+  const SCREENS = { home: "Home", library: "Workout library", designer: "Workout designer",
+                    summary: "Ride summary", connection: "Pair devices", remote: "Phone remote" };
+
+  document.querySelectorAll("[data-dpad]").forEach((el) =>
+    el.appendChild($("dpadTemplate").content.cloneNode(true)));
+
+  let pollTimer = null;
+
+  async function send(command) {
+    if (navigator.vibrate) navigator.vibrate(15);
+    try {
+      await fetch("/press" + q, { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ command }) });
+    } catch (e) { /* the next poll shows the offline banner */ }
+    schedule(150);  // show the result quickly
+  }
+
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-cmd]");
+    if (btn) send(btn.dataset.cmd);
+  });
+
+  // End ride needs two taps, like B on the Zwift Click, so a stray tap can't end it.
+  let endArmedUntil = 0;
+  $("end").addEventListener("click", () => {
+    if (Date.now() < endArmedUntil) {
+      endArmedUntil = 0;
+      send("end");
+    } else {
+      endArmedUntil = Date.now() + 3000;
+      if (navigator.vibrate) navigator.vibrate(15);
+    }
+    renderEnd();
+  });
+  function renderEnd() {
+    const armed = Date.now() < endArmedUntil;
+    $("end").classList.toggle("armed", armed);
+    $("end").textContent = armed ? "Tap again to end" : "End ride";
+  }
+  setInterval(renderEnd, 500);
+
+  function render(s) {
+    const r = s.ride;
+    $("loading").hidden = true;
+    $("ride").hidden = !r;
+    $("nav").hidden = !!r;
+    if (!r) {
+      $("screenName").textContent = SCREENS[s.screen] || s.screen;
+      return;
+    }
+    $("workout").textContent = r.workout;
+    const status = { ready: ["Ready", "var(--accent)"], riding: ["Riding", "var(--danger)"],
+                     paused: ["Paused", "var(--warning)"] }[r.status];
+    $("status").textContent = status[0];
+    $("status").style.setProperty("--pill", status[1]);
+    $("elapsed").textContent = r.elapsed;
+    $("total").textContent = r.total;
+    $("power").textContent = r.power || "--";
+    $("power").style.color = r.power ? r.power_color : "var(--text)";
+    $("powerSub").textContent = r.power_sub;
+    $("target").textContent = r.target;
+    $("target").style.color = r.target_color;
+    $("targetSub").textContent = r.target_sub;
+    $("segName").textContent = r.segment;
+    $("segLeft").textContent = r.segment_left;
+    $("segBar").style.width = Math.round(r.segment_progress * 100) + "%";
+    $("segBar").style.background = r.segment_color;
+    $("next").textContent = r.next;
+    $("cadence").textContent = r.cadence || "--";
+    $("cadence").style.color = r.cadence_color;
+    $("cadenceSub").textContent = r.cadence_sub;
+    $("hr").textContent = r.hr || "--";
+    $("intensity").textContent = r.intensity + "%";
+    const sp = $("startPause");
+    sp.textContent = r.status === "riding" ? "Pause" : (r.status === "paused" ? "Resume" : "Start");
+    sp.classList.toggle("pause", r.status === "riding");
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch("/state" + q, { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status);
+      render(await res.json());
+      document.body.classList.remove("offline");
+    } catch (e) {
+      document.body.classList.add("offline");
+    }
+    schedule(1000);
+  }
+
+  function schedule(ms) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, ms);
+  }
+
+  poll();
+</script>
+</body>
+</html>

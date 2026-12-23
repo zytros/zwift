@@ -22,6 +22,8 @@ from src.ui.ride_chart import save_ride_image
 from src.workout.recorder import RideRecording, rides_dir
 from src.strava.client import StravaClient
 from src.system.keep_awake import KeepAwake
+from src.remote.server import RemoteServer, load_token, new_token, save_token
+from src.ui.remote import RemoteView
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -56,6 +58,9 @@ class ZwiftTrainerApp(ctk.CTk):
         # Rides outlast the desktop's idle timeout: keep the screen on.
         self.keep_awake = KeepAwake()
         self.keep_awake.start()
+        # Phone remote: a web page on the home network that presses buttons like the Click.
+        self.remote = RemoteServer(load_token())
+        self.remote.start()
         self.show_home_view()
 
         # Start timer tick loop (every 1000ms)
@@ -182,8 +187,11 @@ class ZwiftTrainerApp(ctk.CTk):
                 pill.set("Connected", t.SUCCESS)
             else:
                 pill.set("Disconnected", t.TEXT_DIM)
+        # Packed bottom-up: the last one packed sits on top.
+        t.button(devices, "Phone remote", self.show_remote_view, kind="ghost", height=42
+                 ).pack(fill="x", padx=22, pady=(0, 18), side="bottom")
         t.button(devices, "Pair devices", self.show_connection_view, kind="ghost", height=42
-                 ).pack(fill="x", padx=22, pady=18, side="bottom")
+                 ).pack(fill="x", padx=22, pady=(18, 10), side="bottom")
 
     def _refresh_zone_labels(self):
         for lower, upper, lbl in self.zone_labels:
@@ -289,25 +297,64 @@ class ZwiftTrainerApp(ctk.CTk):
         self.current_view = ConnectionView(self, self.trainer, self.click, self.hrm, self.show_home_view)
         self.current_view.pack(fill="both", expand=True)
 
+    def show_remote_view(self):
+        self.clear_view()
+        self.current_view = RemoteView(self, self.remote, self.show_home_view, self.new_remote_link)
+        self.current_view.pack(fill="both", expand=True)
+
+    def new_remote_link(self):
+        self.remote.token = new_token()
+        save_token(self.remote.token)
+
     def app_tick(self):
         if isinstance(self.current_view, DashboardView):
             self.current_view.tick()
+        self.publish_remote_state()
         self.after(1000, self.app_tick)
 
     def poll_controller(self):
-        # Presses are queued on the BLE thread; handle them here on the Tk thread.
+        # Presses are queued on the BLE and phone-remote threads; handle them here on the Tk thread.
+        for button in self.click.pop_presses():
+            self.handle_press(button)
+        commands = self.remote.pop_commands()
+        for command in commands:
+            self.handle_remote(command)
+        if commands:
+            self.publish_remote_state()  # so the phone shows the result straight away
+        self.after(CONTROLLER_POLL_MS, self.poll_controller)
+
+    def handle_press(self, button: str):
         # Arrows move the highlight between buttons and A presses it, on every
         # screen. Other buttons are shortcuts a screen handles in handle_button().
-        for button in self.click.pop_presses():
-            if button in (LEFT, RIGHT, UP, DOWN):
-                self.focus.move(self.current_view, button)
-            elif button == A:
-                self.focus.activate(self.current_view)
-            else:
-                handler = getattr(self.current_view, "handle_button", None)
-                if handler:
-                    handler(button)
-        self.after(CONTROLLER_POLL_MS, self.poll_controller)
+        if button in (LEFT, RIGHT, UP, DOWN):
+            self.focus.move(self.current_view, button)
+        elif button == A:
+            self.focus.activate(self.current_view)
+        else:
+            handler = getattr(self.current_view, "handle_button", None)
+            if handler:
+                handler(button)
+
+    def handle_remote(self, command: str):
+        """A button pressed on the phone remote."""
+        if command == "ok":
+            self.handle_press(A)
+        elif command in (LEFT, RIGHT, UP, DOWN):
+            self.handle_press(command)
+        elif isinstance(self.current_view, DashboardView):
+            self.current_view.handle_remote(command)
+
+    def screen_name(self) -> str:
+        names = {DashboardView: "dashboard", LibraryView: "library", DesignerView: "designer",
+                 SummaryView: "summary", ConnectionView: "connection", RemoteView: "remote"}
+        if self.current_view is self.home_view:
+            return "home"
+        return names.get(type(self.current_view), "home")
+
+    def publish_remote_state(self):
+        view = self.current_view
+        ride = view.remote_state() if isinstance(view, DashboardView) and view.winfo_exists() else None
+        self.remote.publish({"screen": self.screen_name(), "ride": ride})
 
     def on_close(self):
         async def disconnect_all():
@@ -317,4 +364,5 @@ class ZwiftTrainerApp(ctk.CTk):
             await self.keep_awake.release_async()
         ble_loop.shutdown(cleanup=disconnect_all())
         self.keep_awake.release()
+        self.remote.stop()
         self.destroy()
