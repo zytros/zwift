@@ -22,6 +22,9 @@ companion.
   - Speed is virtual: the speed your power would give you on a flat road with no wind, worked out from
     your power and weight. The trainer's own wheel speed is not used, because in ERG mode it follows your
     gear and cadence, not your effort.
+- **Workout library:** 15 premade workouts, an easy, a moderate and a hard one for each of 20, 30, 40,
+  50 and 60 minutes (recovery and endurance rides, tempo, sweet spot, threshold, over-unders, VO2 max).
+  Each shows its profile, IF, estimated TSS and time in each zone; targets scale with your FTP.
 - **Workout designer:**
   - Build a workout from warmup, steady, ramp, interval-set and cooldown blocks.
   - Edit duration, power (% FTP, with watts and zone shown), target cadence and an on-screen message per block.
@@ -73,6 +76,7 @@ zwift/
 │   │   ├── engine.py       # Workout timer, target power and cadence
 │   │   ├── parser.py       # .zwo import and export
 │   │   ├── designer.py     # Designer helpers: block presets, interval sets, TSS estimate
+│   │   ├── library.py      # Premade workouts (20–60 min), with IF and TSS estimates
 │   │   ├── physics.py      # Virtual flat-road speed from power and rider weight
 │   │   └── recorder.py     # Ride recording, stats and .tcx export
 │   ├── strava/
@@ -82,6 +86,7 @@ zwift/
 │       ├── theme.py        # Colours, fonts, power zones and shared widgets
 │       ├── dashboard.py    # Workout screen
 │       ├── designer.py     # Workout designer screen
+│       ├── library.py      # Workout library screen
 │       ├── summary.py      # Ride summary and Strava upload screen
 │       ├── connection.py   # Bluetooth pairing screen
 │       ├── profile.py      # Zone-coloured workout profile widget
@@ -137,7 +142,8 @@ conda run -n zwift-env python main.py
    watch is fine.
 2. **Set your FTP and weight** on the home screen and press **Save**. All targets and zones scale with
    FTP; weight is used for the virtual speed and distance.
-3. **Pick a workout:** use the built-in one, **Import .zwo**, or **Design** your own.
+3. **Pick a workout:** choose one from the **Library** (pick a length, then **Ride this workout**), use the
+   built-in one, **Import .zwo**, or **Design** your own.
 4. **Start workout.** When the planned workout finishes you can keep riding (the target holds at the
    workout's final power, and the extra time is its own lap). Press **End ride** to stop and open the ride summary.
 
@@ -149,7 +155,7 @@ The Click works like a console controller on every screen:
 | --- | --- |
 | Arrows | Move the highlight between the buttons on screen |
 | A | Press the highlighted button |
-| B | Go back (pairing, designer, ride summary). During a ride, press B twice within 3 seconds to end the ride |
+| B | Go back (pairing, library, designer, ride summary). During a ride, press B twice within 3 seconds to end the ride |
 | Plus / Minus | During a ride, raise or lower the intensity by 5% |
 | Y | During a ride, skip to the next interval |
 
