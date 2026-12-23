@@ -41,6 +41,10 @@ companion.
 - **Bluetooth pairing:** scan for and connect the trainer, the Zwift Click and a heart rate monitor.
 - **Zwift Click controls:** control the whole app from the handlebars (see
   [Zwift Click controls](#zwift-click-controls)). Works with the Zwift Click v1 and v2.
+- **Phone remote:** control the app and see your numbers from your phone's browser over Wi-Fi, no app to
+  install (see [Phone remote](#phone-remote)).
+- **Screen stays on:** the computer won't blank the screen, start the screensaver or sleep while the app is
+  open, even though you never touch the keyboard or mouse during a ride.
 - **Heart rate monitor:** any chest strap using the standard Bluetooth Heart Rate profile (Garmin HRM-Dual,
   HRM-Pro, HRM-Fit, Polar H9/H10, Wahoo TICKR, ...). Its heart rate is shown on the workout screen and saved
   with the ride; without a strap the app uses the heart rate the trainer reports, if any. The reading shows
@@ -81,6 +85,11 @@ zwift/
 │   │   └── recorder.py     # Ride recording, stats and .tcx export
 │   ├── strava/
 │   │   └── client.py       # Strava login (OAuth), token refresh and upload
+│   ├── remote/
+│   │   ├── server.py       # Phone remote web server (home network, secret link)
+│   │   └── page.html       # The page the phone shows
+│   ├── system/
+│   │   └── keep_awake.py   # Stop screen blanking / sleep while the app runs
 │   └── ui/
 │       ├── app.py          # Main window, home screen and navigation
 │       ├── theme.py        # Colours, fonts, power zones and shared widgets
@@ -89,6 +98,7 @@ zwift/
 │       ├── library.py      # Workout library screen
 │       ├── summary.py      # Ride summary and Strava upload screen
 │       ├── connection.py   # Bluetooth pairing screen
+│       ├── remote.py       # Phone remote screen (QR code and link)
 │       ├── profile.py      # Zone-coloured workout profile widget
 │       ├── ride_chart.py   # Ride chart (target zones + actual power) and its .png image
 │       ├── focus.py        # Click navigation: arrows move a highlight between buttons, A presses
@@ -160,6 +170,22 @@ The Click works like a console controller on every screen:
 | Y | During a ride, skip to the next interval |
 
 On the Click v1, which only has plus and minus, those two buttons change the intensity.
+
+### Phone remote
+
+Use your phone as a remote and a second screen. On the home screen press **Phone remote**, then scan the
+QR code with the phone's camera. The phone must be on the same Wi-Fi as the computer.
+
+- **During a ride:** live power, target, interval, cadence and heart rate, with big buttons for
+  Start/Pause, intensity −5% / +5%, Skip interval and End ride (tap End ride twice, so a stray tap can't end
+  the ride).
+- **On every other screen:** arrows and OK, which work like the Zwift Click's arrows and A.
+
+The link has a secret part, so only phones that scanned the code can use it, and it stays the same between
+runs: add the page to your phone's home screen to open it like an app. **New link** on the Phone remote
+screen replaces the secret and locks out phones that had the old link. The remote uses port 8765 (or the
+next free one). If the phone can't connect, check that the computer's firewall allows that port on your
+home network, e.g. `sudo ufw allow from 192.168.0.0/16 to any port 8765 proto tcp`.
 
 ---
 

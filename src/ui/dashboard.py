@@ -272,6 +272,44 @@ class DashboardView(ctk.CTkFrame):
                 self.end_btn.configure(text="Press B again")
                 self.after(END_CONFIRM_MS, self._disarm_end)
 
+    def handle_remote(self, command: str):
+        """A ride button pressed on the phone remote (the page asks for End ride twice itself)."""
+        if command == "start_pause":
+            self.toggle_start_pause()
+        elif command == "plus":
+            self.adjust_intensity(0.05)
+        elif command == "minus":
+            self.adjust_intensity(-0.05)
+        elif command == "skip":
+            self.engine.skip_segment()
+            self.refresh()
+        elif command == "end":
+            self.leave()
+
+    def remote_state(self) -> dict:
+        """What the phone remote shows, as plain JSON-ready values."""
+        e = self.engine
+        power, cadence, hr = self.trainer.power, self.trainer.cadence, self.heart_rate()
+        target = e.get_target_power()
+        power_sub, power_color = self._power_text(power)
+        target_sub, target_color = self._target_text(target)
+        cadence_sub, cadence_color = self._cadence_text(cadence)
+        interval = self._interval()
+        return {
+            "workout": e.workout.name,
+            "status": "paused" if e.is_running and e.is_paused else "riding" if e.is_running else "ready",
+            "elapsed": t.fmt_time(e.current_time),
+            "total": self._total_text(),
+            "power": power, "power_sub": power_sub, "power_color": power_color,
+            "target": target, "target_sub": target_sub, "target_color": target_color,
+            "cadence": cadence, "cadence_sub": cadence_sub, "cadence_color": cadence_color,
+            "hr": hr,
+            "intensity": round(e.intensity_bias * 100),
+            "segment": interval["name"], "segment_left": interval["left"],
+            "segment_progress": round(interval["progress"], 3), "segment_color": interval["color"],
+            "next": interval["next"],
+        }
+
     def _disarm_end(self):
         if not self.winfo_exists():  # the ride already ended and the screen is gone
             return
@@ -279,67 +317,86 @@ class DashboardView(ctk.CTkFrame):
         self.end_btn.configure(text="End ride")
 
     # --- Updates --------------------------------------------------------------------
-    def update_telemetry(self, power: int, cadence: int, speed: float, hr: int):
+    # Text and colours shown for each value, shared by the screen and the phone remote.
+    def _power_text(self, power: int) -> tuple[str, str]:
+        if not power:
+            return "Start pedalling", t.TEXT
         frac = power / self.engine.ftp if self.engine.ftp else 0
-        zone, label, color = t.zone_for(frac)
-        self.power_tile.set(power, sub=f"Z{zone}  ·  {round(frac * 100)}% FTP" if power else "Start pedalling",
-                            color=color if power else t.TEXT)
-        self._update_cadence(cadence)
-        self.hr_tile.set(hr or "--")
-        self.speed_tile.set(f"{speed:.1f}" if speed else "--")
+        zone, _, color = t.zone_for(frac)
+        return f"Z{zone}  ·  {round(frac * 100)}% FTP", color
 
-    def _update_cadence(self, cadence: int):
+    def _target_text(self, target_watts: int) -> tuple[str, str]:
+        frac = target_watts / self.engine.ftp if self.engine.ftp else 0
+        zone, _, color = t.zone_for(frac)
+        return f"Z{zone}  ·  {round(frac * 100)}% FTP", color
+
+    def _cadence_text(self, cadence: int) -> tuple[str, str]:
         target = self.engine.get_target_cadence()
         status = cadence_status(cadence, target)
         if not target:
-            sub, color = "No target", t.TEXT
-        elif status is None:
-            sub, color = f"Target {target}", t.TEXT
-        elif status == "on":
-            sub, color = f"Target {target}  ✓", t.SUCCESS
+            return "No target", t.TEXT
+        if status is None:
+            return f"Target {target}", t.TEXT
+        if status == "on":
+            return f"Target {target}  ✓", t.SUCCESS
+        arrow = "↑" if status == "low" else "↓"  # which way to change cadence
+        return f"Target {target}  {arrow}", t.WARNING
+
+    def _total_text(self) -> str:
+        e = self.engine
+        if e.is_overtime:
+            extra = f"+{t.fmt_time(e.current_time - e.total_duration)} extra"
         else:
-            arrow = "↑" if status == "low" else "↓"  # which way to change cadence
-            sub, color = f"Target {target}  {arrow}", t.WARNING
+            extra = f"{t.fmt_time(e.total_duration - e.current_time)} left"
+        return f"/ {t.fmt_time(e.total_duration)}  ·  {extra}"
+
+    def _interval(self) -> dict:
+        """The current interval: name, time left, progress (0-1), colour and what comes next."""
+        e = self.engine
+        seg, seg_elapsed, seg_rem = e.get_current_segment_and_time()
+        if not seg:
+            # Workout done: the ride carries on until End ride is pressed.
+            return dict(name="Workout complete · free ride",
+                        left=f"+{t.fmt_time(max(0, e.current_time - e.total_duration))}", progress=1,
+                        color=t.zone_for(e.get_target_power() / e.ftp if e.ftp else 0)[2],
+                        next="End ride when done")
+        segs = e.workout.segments
+        idx = e.current_segment_index()
+        if idx + 1 < len(segs):
+            nxt = segs[idx + 1]
+            # Kept short so it fits the tile at 28 pt; cadence shows once the block starts.
+            m, sec = divmod(nxt.duration, 60)
+            next_text = f"Next  {round(nxt.power_low * e.ftp)} W  ·  {m}:{sec:02d}"
+        else:
+            next_text = "Last interval"
+        return dict(name=seg.name, left=t.fmt_time(seg_rem),
+                    progress=seg_elapsed / seg.duration if seg.duration else 0,
+                    color=t.zone_for(seg.power_low)[2], next=next_text)
+
+    def update_telemetry(self, power: int, cadence: int, speed: float, hr: int):
+        sub, color = self._power_text(power)
+        self.power_tile.set(power, sub=sub, color=color)
+        sub, color = self._cadence_text(cadence)
         self.cadence_tile.set(cadence or "--", sub=sub, color=color)
+        self.hr_tile.set(hr or "--")
+        self.speed_tile.set(f"{speed:.1f}" if speed else "--")
 
     def on_target_power_changed(self, target_watts: int):
-        frac = target_watts / self.engine.ftp if self.engine.ftp else 0
-        zone, _, color = t.zone_for(frac)
-        self.target_tile.set(target_watts, sub=f"Z{zone}  ·  {round(frac * 100)}% FTP", color=color)
+        sub, color = self._target_text(target_watts)
+        self.target_tile.set(target_watts, sub=sub, color=color)
 
     def refresh(self):
         """Redraw everything derived from engine state (time, interval, chart)."""
         e = self.engine
         self.time_lbl.configure(text=t.fmt_time(e.current_time))
-        if e.is_overtime:
-            extra = f"+{t.fmt_time(e.current_time - e.total_duration)} extra"
-        else:
-            extra = f"{t.fmt_time(e.total_duration - e.current_time)} left"
-        self.total_lbl.configure(text=f"/ {t.fmt_time(e.total_duration)}  ·  {extra}")
+        self.total_lbl.configure(text=self._total_text())
 
-        seg, seg_elapsed, seg_rem = e.get_current_segment_and_time()
-        if seg:
-            self.seg_name_lbl.configure(text=seg.name)
-            self.seg_rem_lbl.configure(text=t.fmt_time(seg_rem))
-            self.seg_progress.set(seg_elapsed / seg.duration if seg.duration else 0)
-            self.seg_progress.configure(progress_color=t.zone_for(seg.power_low)[2])
-            segs = e.workout.segments
-            idx = e.current_segment_index()
-            if idx + 1 < len(segs):
-                nxt = segs[idx + 1]
-                # Kept short so it fits the tile at 28 pt; cadence shows once the block starts.
-                m, sec = divmod(nxt.duration, 60)
-                self.next_lbl.configure(text=f"Next  {round(nxt.power_low * e.ftp)} W  ·  {m}:{sec:02d}")
-            else:
-                self.next_lbl.configure(text="Last interval")
-        else:
-            # Workout done: the ride carries on until End ride is pressed.
-            self.seg_name_lbl.configure(text="Workout complete · free ride")
-            self.seg_rem_lbl.configure(text=f"+{t.fmt_time(max(0, e.current_time - e.total_duration))}")
-            self.seg_progress.set(1)
-            self.seg_progress.configure(progress_color=t.zone_for(e.get_target_power() / e.ftp
-                                                                  if e.ftp else 0)[2])
-            self.next_lbl.configure(text="End ride when done")
+        interval = self._interval()
+        self.seg_name_lbl.configure(text=interval["name"])
+        self.seg_rem_lbl.configure(text=interval["left"])
+        self.seg_progress.set(interval["progress"])
+        self.seg_progress.configure(progress_color=interval["color"])
+        self.next_lbl.configure(text=interval["next"])
 
         if self.power_trace:
             avg = round(sum(p for _, p in self.power_trace) / len(self.power_trace))
