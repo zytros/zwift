@@ -89,7 +89,8 @@ zwift/
 │   │   ├── server.py       # Phone remote web server (home network, secret link)
 │   │   └── page.html       # The page the phone shows
 │   ├── system/
-│   │   └── keep_awake.py   # Stop screen blanking / sleep while the app runs
+│   │   ├── keep_awake.py   # Stop screen blanking / sleep while the app runs
+│   │   └── settings.py     # FTP and weight saved between runs
 │   └── ui/
 │       ├── app.py          # Main window, home screen and navigation
 │       ├── theme.py        # Colours, fonts, power zones and shared widgets
@@ -151,7 +152,7 @@ conda run -n zwift-env python main.py
    connected over Bluetooth to a watch, phone or other app, it may not appear; an ANT+ connection to a
    watch is fine.
 2. **Set your FTP and weight** on the home screen and press **Save**. All targets and zones scale with
-   FTP; weight is used for the virtual speed and distance.
+   FTP; weight is used for the virtual speed and distance. Both are remembered for next time.
 3. **Pick a workout:** choose one from the **Library** (pick a length, then **Ride this workout**), use the
    built-in one, **Import .zwo**, or **Design** your own.
 4. **Start workout.** When the planned workout finishes you can keep riding (the target holds at the

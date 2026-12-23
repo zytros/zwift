@@ -5,7 +5,6 @@ from typing import List, Optional
 from src.workout.model import Workout, WorkoutSegment
 from src.workout.parser import ZWOParser
 from src.workout.engine import WorkoutEngine
-from src.workout.physics import DEFAULT_RIDER_KG
 from src.ble.trainer import D500Trainer
 from src.ble.click import A, DOWN, LEFT, RIGHT, UP, ZwiftControllers
 from src.ble.heart_rate import HeartRateMonitor
@@ -22,6 +21,7 @@ from src.ui.ride_chart import save_ride_image
 from src.workout.recorder import RideRecording, rides_dir
 from src.strava.client import StravaClient
 from src.system.keep_awake import KeepAwake
+from src.system.settings import FTP_RANGE, WEIGHT_RANGE, RiderSettings
 from src.remote.server import RemoteServer, load_token, new_token, save_token
 from src.ui.remote import RemoteView
 
@@ -40,8 +40,10 @@ class ZwiftTrainerApp(ctk.CTk):
         self.minsize(1000, 720)
         self.configure(fg_color=t.BG)
 
-        self.ftp = 200
-        self.rider_kg = DEFAULT_RIDER_KG
+        # FTP and weight as last saved on the home screen.
+        settings = RiderSettings.load()
+        self.ftp = settings.ftp
+        self.rider_kg = settings.rider_kg
         self.trainer = D500Trainer("D500-Trainer", simulation_mode=True)
         self.click = ZwiftControllers(simulation_mode=True)
         self.hrm = HeartRateMonitor()
@@ -207,16 +209,23 @@ class ZwiftTrainerApp(ctk.CTk):
             kg = float(self.weight_entry.get().replace(",", "."))
         except ValueError:
             kg = 0.0
-        if not 50 <= val <= 500:
-            self.ftp_msg.configure(text="Enter an FTP between 50 and 500 W", text_color=t.DANGER)
-        elif not 30 <= kg <= 200:
-            self.ftp_msg.configure(text="Enter a weight between 30 and 200 kg", text_color=t.DANGER)
+        if not FTP_RANGE[0] <= val <= FTP_RANGE[1]:
+            self.ftp_msg.configure(text=f"Enter an FTP between {FTP_RANGE[0]} and {FTP_RANGE[1]} W",
+                                   text_color=t.DANGER)
+        elif not WEIGHT_RANGE[0] <= kg <= WEIGHT_RANGE[1]:
+            self.ftp_msg.configure(text=f"Enter a weight between {WEIGHT_RANGE[0]} and {WEIGHT_RANGE[1]} kg",
+                                   text_color=t.DANGER)
         else:
             self.ftp = val
             self.engine.ftp = val
             self.rider_kg = kg
-            self.ftp_msg.configure(text=f"Saved: {val} W, {kg:g} kg", text_color=t.SUCCESS)
             self._refresh_zone_labels()
+            try:
+                RiderSettings(val, kg).save()
+                self.ftp_msg.configure(text=f"Saved: {val} W, {kg:g} kg", text_color=t.SUCCESS)
+            except OSError as e:
+                self.ftp_msg.configure(text=f"Using {val} W, {kg:g} kg, but could not save them: {e}",
+                                       text_color=t.WARNING)
 
     def import_zwo(self):
         path = filedialog.askopenfilename(
