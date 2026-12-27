@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import patheffects
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
 from typing import Callable, Optional
@@ -17,6 +18,7 @@ from src.ui import theme as t
 
 
 END_CONFIRM_MS = 3000
+HR_AXIS_BPM = (40, 200)  # heart rate scale of the chart; the top grows if the rider goes above it
 
 class DashboardView(ctk.CTkFrame):
     def __init__(self, master, engine: WorkoutEngine, trainer: D500Trainer, on_back_callback,
@@ -33,6 +35,7 @@ class DashboardView(ctk.CTkFrame):
         self._ended = False
         self._end_armed = False  # B pressed once; a second press within END_CONFIRM_MS ends the ride
         self.power_trace: list[tuple[int, int]] = []  # (workout second, watts)
+        self.hr_trace: list[tuple[int, float]] = []  # (workout second, bpm); NaN = no reading, a gap in the line
 
         self.grid_columnconfigure(0, weight=1)
         # The two tile rows and the chart split the spare height equally.
@@ -134,6 +137,8 @@ class DashboardView(ctk.CTkFrame):
         self._cursor = None
         self._done_span = None
         self._trace_line = None
+        self._hr_line = None
+        self.hr_ax = self.ax.twinx()  # bpm scale on the right, sharing the time axis
         self.plot_workout_profile()
 
     def _build_controls(self):
@@ -213,7 +218,22 @@ class DashboardView(ctk.CTkFrame):
         self._done_span = ax.axvspan(0, 0, color=t.BG, alpha=0.55, linewidth=0)
         self._cursor = ax.axvline(0, color=t.TEXT, linewidth=2)
         (self._trace_line,) = ax.plot([], [], color=t.TEXT, linewidth=1.4)
+        self._style_hr_axis()
         self.canvas.draw_idle()
+
+    def _style_hr_axis(self):
+        ax = self.hr_ax
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        # The padding leaves room for the FTP label next to the plot.
+        ax.tick_params(axis="y", colors=t.HR_COLOR, labelsize=9, length=0, pad=28)
+        ax.set_ylim(*HR_AXIS_BPM)
+        ax.set_yticks([80, 120, 160, 200])
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:.0f} bpm" if y == 200 else f"{y:.0f}"))
+        # The dark outline keeps the line readable over the red and orange zones.
+        (self._hr_line,) = ax.plot([], [], color=t.HR_COLOR, linewidth=1.8, path_effects=[
+            patheffects.Stroke(linewidth=3.6, foreground=t.BG), patheffects.Normal()])
+        ax.set_visible(False)  # shown once there is a reading
 
     def _update_chart_progress(self):
         now = self.engine.current_time
@@ -227,6 +247,11 @@ class DashboardView(ctk.CTkFrame):
         if self.power_trace:
             xs, ys = zip(*self.power_trace)
             self._trace_line.set_data(xs, ys)
+        bpms = [bpm for _, bpm in self.hr_trace if bpm == bpm]  # NaN != NaN
+        if bpms:
+            self._hr_line.set_data(*zip(*self.hr_trace))
+            self.hr_ax.set_ylim(HR_AXIS_BPM[0], max(HR_AXIS_BPM[1], max(bpms) + 5))
+            self.hr_ax.set_visible(True)
         self.canvas.draw_idle()
 
     # --- Actions --------------------------------------------------------------------
@@ -428,6 +453,7 @@ class DashboardView(ctk.CTkFrame):
 
         if self.engine.is_running and not self.engine.is_paused:
             self.power_trace.append((self.engine.current_time, self.trainer.power))
+            self.hr_trace.append((self.engine.current_time, hr or float("nan")))
             # The engine has already advanced; the second just ridden is current_time - 1.
             idx = self.engine.current_segment_index(at=self.engine.current_time - 1)
             self.recording.add_sample(self.trainer.power, self.trainer.cadence, hr,
