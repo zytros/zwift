@@ -17,7 +17,8 @@ companion.
   - Power and target are coloured by training zone (Z1–Z6, as % of FTP).
   - Target cadence per block: the cadence tile shows the target and turns green when you're within
     ±5 rpm, amber otherwise, with ↑/↓ telling you which way to go.
-  - Zone-coloured workout profile with your live power trace and progress marker.
+  - Zone-coloured workout profile with your live power trace, your heart rate (red line, bpm scale on the
+    right) and a progress marker.
   - Start/pause, skip interval, end ride.
   - Speed is virtual: the speed your power would give you on a flat road with no wind, worked out from
     your power and weight. The trainer's own wheel speed is not used, because in ERG mode it follows your
